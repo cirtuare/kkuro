@@ -14,6 +14,7 @@ import {
 import { resolve, join } from "node:path";
 import { database, id, now } from "./db.mjs";
 import { domain } from "./domain.mjs";
+import { createOpenRouter } from "./openrouter.mjs";
 import {
   fail,
   object,
@@ -76,6 +77,9 @@ export async function createApp(options = {}) {
   const store = database(join(dataDir, "kkuro.sqlite"));
   const d = domain(store);
   const { db } = store;
+  const ai = options.ai ?? createOpenRouter();
+  // shortcut: concurrent-call deduplication is per process; persist reservations when moving this API to multiple Edge instances.
+  const generating = new Set();
   const app = Fastify({
     logger: options.logger ?? false,
     // Share URLs are bearer credentials; keep them out of routine request logs.
@@ -547,11 +551,63 @@ export async function createApp(options = {}) {
       "sequence",
     );
   });
-  api("POST", "/reflection-sessions", (req, reply) => {
-    reply.code(201);
-    return d.startReflection(req.user, req.body ?? {});
+  api("POST", "/reflection-sessions", async (req, reply) => {
+    const body = req.body ?? {};
+    const mode = choice(body.mode ?? "manual", ["manual", "ai"], "회고 방식");
+    if (mode === "manual") {
+      reply.code(201);
+      return d.startReflection(req.user, body);
+    }
+    if (!ai.enabled)
+      fail(
+        503,
+        "AI_NOT_CONFIGURED",
+        "AI 회고를 준비하고 있어요. 기본 질문으로 시작할 수 있어요.",
+      );
+    const record = d.own(
+      string(body.recordId, "기록", 100, 1),
+      req.user,
+      "record",
+    );
+    string(record.caption, "기록의 글", 5000, 1);
+    if (generating.has(req.user.id))
+      fail(
+        409,
+        "AI_IN_PROGRESS",
+        "이미 질문을 만들고 있어요. 잠시만 기다려주세요.",
+      );
+    const day = now().slice(0, 10);
+    store.transaction(() => {
+      const usage = db
+        .prepare("SELECT attempts FROM ai_usage WHERE userId=? AND day=?")
+        .get(req.user.id, day);
+      if ((usage?.attempts ?? 0) >= 5)
+        fail(
+          429,
+          "AI_DAILY_LIMIT",
+          "오늘의 AI 질문 생성 5회를 모두 사용했어요. 기본 질문으로 계속할 수 있어요.",
+        );
+      db.prepare(
+        "INSERT INTO ai_usage(userId,day,attempts) VALUES(?,?,1) ON CONFLICT(userId,day) DO UPDATE SET attempts=attempts+1",
+      ).run(req.user.id, day);
+    });
+    generating.add(req.user.id);
+    try {
+      // Keep network I/O outside the DB transaction; recheck the source before saving.
+      const questions = await ai.questions(record);
+      const result = d.startReflection(req.user, body, {
+        questions,
+        model: ai.model,
+        sourceVersion: record.version,
+      });
+      reply.code(201);
+      return result;
+    } finally {
+      generating.delete(req.user.id);
+    }
   });
   api("GET", "/me/reflections", (req) => ({
+    aiAvailable: ai.enabled,
     sessions: store
       .list("reflection_session")
       .filter((s) => s.ownerId === req.user.id)

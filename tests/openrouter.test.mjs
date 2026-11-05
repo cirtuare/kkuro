@@ -1,0 +1,126 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createOpenRouter } from "../server/openrouter.mjs";
+
+const questions = [
+  "기억에 남는 순간은 뭐야?",
+  "어떤 선택을 했어?",
+  "다음엔 뭘 바꿔볼까?",
+];
+const reply = (
+  content = JSON.stringify({ questions }),
+  finish_reason = "stop",
+) =>
+  new Response(
+    JSON.stringify({ choices: [{ finish_reason, message: { content } }] }),
+    {
+      headers: { "content-type": "application/json" },
+    },
+  );
+
+test("OpenRouter uses a bounded, private server request with only the selected record text", async () => {
+  let called = 0;
+  const client = createOpenRouter({
+    apiKey: "secret-test",
+    model: "test/model",
+    fetchImpl: async (url, init) => {
+      called++;
+      assert.equal(url, "https://openrouter.ai/api/v1/chat/completions");
+      assert.equal(
+        new Headers(init.headers).get("Authorization"),
+        "Bearer secret-test",
+      );
+      assert.ok(init.signal instanceof AbortSignal);
+      const body = JSON.parse(init.body);
+      assert.equal(body.model, "test/model");
+      assert.equal(body.max_tokens, 800);
+      assert.equal(body.provider.data_collection, "deny");
+      assert.equal(body.provider.zdr, true);
+      assert.equal(body.provider.allow_fallbacks, false);
+      assert.equal(body.response_format.json_schema.strict, true);
+      assert.deepEqual(JSON.parse(body.messages[1].content), {
+        caption: "인터뷰를 했어.",
+        activityDate: "2026-11-05",
+      });
+      assert.doesNotMatch(
+        init.body,
+        /private@example|private-photo|secret-test/,
+      );
+      return reply();
+    },
+  });
+  assert.deepEqual(
+    await client.questions({
+      caption: "인터뷰를 했어.",
+      activityDate: "2026-11-05",
+      email: "private@example",
+      uploadIds: ["private-photo"],
+    }),
+    questions,
+  );
+  assert.equal(called, 1);
+});
+
+test("missing key never sends a paid request", async () => {
+  const client = createOpenRouter({
+    apiKey: "",
+    fetchImpl: () => {
+      assert.fail("must not fetch");
+    },
+  });
+  assert.equal(client.enabled, false);
+  await assert.rejects(client.questions({ caption: "기록" }), {
+    code: "AI_NOT_CONFIGURED",
+  });
+});
+
+test("provider budget/errors and malformed or incomplete responses are sanitized, without retries", async () => {
+  for (const [response, code] of [
+    [
+      new Response("secret-provider-body", { status: 402 }),
+      "AI_BUDGET_EXHAUSTED",
+    ],
+    [new Response("secret-provider-body", { status: 429 }), "AI_UNAVAILABLE"],
+    [
+      new Response(
+        JSON.stringify({ error: { message: "secret-provider-body" } }),
+      ),
+      "AI_UNAVAILABLE",
+    ],
+    [reply("not JSON"), "AI_INVALID_RESPONSE"],
+    [reply(JSON.stringify({ questions: ["하나?"] })), "AI_INVALID_RESPONSE"],
+    [
+      reply(JSON.stringify({ questions: ["반복", "반복", "반복"] })),
+      "AI_INVALID_RESPONSE",
+    ],
+    [
+      reply(JSON.stringify({ questions: ["가".repeat(241), "둘", "셋"] })),
+      "AI_INVALID_RESPONSE",
+    ],
+    [reply(undefined, "length"), "AI_INVALID_RESPONSE"],
+  ]) {
+    let calls = 0;
+    const client = createOpenRouter({
+      apiKey: "secret-test",
+      fetchImpl: async () => {
+        calls++;
+        return response;
+      },
+    });
+    await assert.rejects(client.questions({ caption: "기록" }), (error) => {
+      assert.equal(error.code, code);
+      assert.doesNotMatch(error.message, /secret/);
+      return true;
+    });
+    assert.equal(calls, 1);
+  }
+  const offline = createOpenRouter({
+    apiKey: "secret-test",
+    fetchImpl: async () => {
+      throw new DOMException("secret-test", "TimeoutError");
+    },
+  });
+  await assert.rejects(offline.questions({ caption: "기록" }), {
+    code: "AI_UNAVAILABLE",
+  });
+});

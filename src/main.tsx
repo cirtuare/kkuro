@@ -1072,10 +1072,14 @@ function Messages({ user, recordId }: { user: User; recordId?: string }) {
     setReflections(reflections);
     setMessages(conversation);
   }
-  async function start() {
+  async function start(mode: "manual" | "ai" = "manual") {
     setBusy(true);
+    setActionError("");
     try {
-      await api("/reflection-sessions", "POST", recordId ? { recordId } : {});
+      await api("/reflection-sessions", "POST", {
+        ...(recordId ? { recordId } : {}),
+        mode,
+      });
       await refresh();
     } catch (e) {
       setActionError((e as Error).message);
@@ -1149,7 +1153,12 @@ function Messages({ user, recordId }: { user: User; recordId?: string }) {
         {active ? (
           <>
             <div className="current-question">
-              <span>지금 돌아보는 질문 · {active.questionIndex + 1}/3</span>
+              <span>
+                {active.questionSource === "ai"
+                  ? "AI가 만든 회고 질문"
+                  : "지금 돌아보는 질문"}{" "}
+                · {active.questionIndex + 1}/3
+              </span>
               <p>{active.question?.text}</p>
             </div>
             <form onSubmit={send} className="chat-composer">
@@ -1180,7 +1189,18 @@ function Messages({ user, recordId }: { user: User; recordId?: string }) {
           </>
         ) : (
           <div className="chat-next">
-            <Button onClick={start} disabled={busy}>
+            {recordId && data?.aiAvailable && (
+              <>
+                <p className="helper">
+                  이 기록의 글과 활동일을 AI에 보내 나에게 맞는 질문 3개를
+                  만들어요.
+                </p>
+                <Button onClick={() => start("ai")} disabled={busy}>
+                  {busy ? "질문을 준비하고 있어요" : "AI 질문으로 돌아보기"}
+                </Button>
+              </>
+            )}
+            <Button onClick={() => start()} disabled={busy}>
               {recordId ? "이 기록 돌아보기" : "새로운 회고 시작하기"}
             </Button>
             {data?.answers.length > 0 && (

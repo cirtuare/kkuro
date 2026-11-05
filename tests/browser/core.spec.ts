@@ -1,6 +1,58 @@
 import { test, expect } from "@playwright/test";
 import path from "node:path";
 
+test("AI reflection is explicitly selected and provider failure leaves manual reflection usable", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "체험 계정으로 시작하기" }).click();
+  await expect(
+    page.getByRole("heading", { name: "꾸로", exact: true }),
+  ).toBeVisible();
+  const sources = await page.evaluate(async () =>
+    (await fetch("/api/me/records")).json(),
+  );
+  const recordId = sources.items[0].id;
+  await page.route("**/api/me/reflections", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      json: { ...(await response.json()), aiAvailable: true },
+    });
+  });
+  let attempts = 0;
+  await page.route("**/api/reflection-sessions", async (route) => {
+    const body = route.request().postDataJSON();
+    if (body.mode !== "ai") return route.continue();
+    attempts++;
+    expect(body.recordId).toBe(recordId);
+    await route.fulfill({
+      status: 503,
+      json: {
+        error: {
+          code: "AI_UNAVAILABLE",
+          message: "AI 질문을 만들지 못했어요. 기본 질문으로 시작해주세요.",
+        },
+      },
+    });
+  });
+  await page.goto(`/messages?record=${recordId}`);
+  await expect(
+    page.getByText(
+      "이 기록의 글과 활동일을 AI에 보내 나에게 맞는 질문 3개를 만들어요.",
+    ),
+  ).toBeVisible();
+  expect(attempts).toBe(0);
+  await page.getByRole("button", { name: "AI 질문으로 돌아보기" }).click();
+  await expect(page.getByRole("alert")).toContainText(
+    "AI 질문을 만들지 못했어요.",
+  );
+  expect(attempts).toBe(1);
+  await page.getByRole("button", { name: "이 기록 돌아보기" }).click();
+  await expect(page.getByLabel("꾸로에게 답변하기")).toBeVisible();
+  expect(attempts).toBe(1);
+});
+
 test("photo → reflection → saved website → revocable public share, desktop and mobile", async ({
   page,
   browser,

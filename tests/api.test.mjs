@@ -11,7 +11,7 @@ const png = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLttAAAAABJRU5ErkJggg==",
   "base64",
 );
-async function setup(t) {
+async function setup(t, options = {}) {
   const dataDir = mkdtempSync(join(tmpdir(), "kkuro-test-"));
   const verifyProof = async (token) => {
     if (!["alice", "bob", "elsewhere"].includes(token))
@@ -24,7 +24,13 @@ async function setup(t) {
       schoolId: token === "elsewhere" ? "other-school" : "school",
     };
   };
-  const app = await createApp({ dataDir, origin, verifyProof, devAuth: false });
+  const app = await createApp({
+    dataDir,
+    origin,
+    verifyProof,
+    devAuth: false,
+    ...options,
+  });
   t.after(async () => {
     await app.close();
     rmSync(dataDir, { recursive: true, force: true });
@@ -566,4 +572,187 @@ test("secret Supabase keys cannot be exposed through public config", async () =>
     if (previous === undefined) delete process.env.SUPABASE_ANON_KEY;
     else process.env.SUPABASE_ANON_KEY = previous;
   }
+});
+
+test("AI reflection is opt-in, checks ownership, saves three questions and never regenerates on reads or answers", async (t) => {
+  const questions = [
+    "어떤 질문을 먼저 바꿔봤어?",
+    "네가 고른 표현은 뭐였어?",
+    "다음 인터뷰에는 어떻게 물어보고 싶어?",
+  ];
+  const inputs = [];
+  const { call, user, record } = await setup(t, {
+    ai: {
+      enabled: true,
+      model: "test/model",
+      questions: async (source) => {
+        inputs.push(source);
+        return questions;
+      },
+    },
+  });
+  const alice = await user("alice");
+  const bob = await user("bob");
+  const source = await record(alice);
+  const body = { recordId: source.id, mode: "ai" };
+  assert.equal(
+    (await call("POST", "/reflection-sessions", body, bob.cookie)).statusCode,
+    404,
+  );
+  assert.equal(inputs.length, 0);
+  const manual = await call(
+    "POST",
+    "/reflection-sessions",
+    { recordId: source.id },
+    alice.cookie,
+  );
+  assert.equal(manual.json().session.questionSource, "manual");
+  assert.equal(inputs.length, 0);
+  const generated = await call(
+    "POST",
+    "/reflection-sessions",
+    body,
+    alice.cookie,
+  );
+  assert.equal(generated.statusCode, 201, generated.body);
+  assert.equal(generated.json().question.text, questions[0]);
+  assert.equal(generated.json().session.questionSource, "ai");
+  const { session, question } = generated.json();
+  const answer = await call(
+    "POST",
+    `/reflection-sessions/${session.id}/answers`,
+    {
+      questionId: question.id,
+      clientMessageId: randomUUID(),
+      text: "질문을 더 구체적으로 바꿨어.",
+    },
+    alice.cookie,
+  );
+  assert.equal(answer.statusCode, 201, answer.body);
+  assert.equal(answer.json().nextQuestion.text, questions[1]);
+  const loaded = await call("GET", "/me/reflections", undefined, alice.cookie);
+  assert.equal(
+    loaded.json().sessions.find((s) => s.id === session.id).question.text,
+    questions[1],
+  );
+  assert.equal(inputs.length, 1);
+  for (let i = 0; i < 4; i++)
+    assert.equal(
+      (await call("POST", "/reflection-sessions", body, alice.cookie))
+        .statusCode,
+      201,
+    );
+  const limited = await call(
+    "POST",
+    "/reflection-sessions",
+    body,
+    alice.cookie,
+  );
+  assert.equal(limited.statusCode, 429);
+  assert.equal(limited.json().error.code, "AI_DAILY_LIMIT");
+  assert.equal(inputs.length, 5);
+  assert.equal(
+    (await call("POST", "/reflection-sessions", {}, alice.cookie)).statusCode,
+    201,
+  );
+});
+
+test("concurrent AI starts do not double charge and changed records cannot receive stale questions", async (t) => {
+  let finish;
+  let started;
+  const entered = new Promise((resolve) => {
+    started = resolve;
+  });
+  const provider = new Promise((resolve) => {
+    finish = resolve;
+  });
+  const { call, user, record } = await setup(t, {
+    ai: {
+      enabled: true,
+      model: "test/model",
+      questions: () => {
+        started();
+        return provider;
+      },
+    },
+  });
+  const alice = await user("alice");
+  const source = await record(alice);
+  const body = { recordId: source.id, mode: "ai" };
+  const pending = call("POST", "/reflection-sessions", body, alice.cookie);
+  await entered;
+  assert.equal(
+    (await call("POST", "/reflection-sessions", body, alice.cookie)).json()
+      .error.code,
+    "AI_IN_PROGRESS",
+  );
+  await call(
+    "PATCH",
+    `/records/${source.id}`,
+    { caption: "바뀐 기록" },
+    alice.cookie,
+  );
+  finish(["질문 하나?", "질문 둘?", "질문 셋?"]);
+  assert.equal((await pending).json().error.code, "RECORD_CHANGED");
+  const loaded = await call("GET", "/me/reflections", undefined, alice.cookie);
+  assert.equal(loaded.json().sessions.length, 0);
+});
+
+test("AI outages consume an attempt, create no partial session, and keep manual reflection working", async (t) => {
+  let count = 0;
+  const { call, user, record } = await setup(t, {
+    ai: {
+      enabled: true,
+      model: "test/model",
+      questions: async () => {
+        count++;
+        throw Object.assign(Error("AI를 사용할 수 없어요."), {
+          statusCode: 503,
+          code: "AI_UNAVAILABLE",
+        });
+      },
+    },
+  });
+  const alice = await user("alice");
+  const source = await record(alice);
+  for (let i = 0; i < 5; i++)
+    assert.equal(
+      (
+        await call(
+          "POST",
+          "/reflection-sessions",
+          { recordId: source.id, mode: "ai" },
+          alice.cookie,
+        )
+      ).statusCode,
+      503,
+    );
+  assert.equal(
+    (
+      await call(
+        "POST",
+        "/reflection-sessions",
+        { recordId: source.id, mode: "ai" },
+        alice.cookie,
+      )
+    ).statusCode,
+    429,
+  );
+  assert.equal(count, 5);
+  assert.equal(
+    (await call("GET", "/me/reflections", undefined, alice.cookie)).json()
+      .sessions.length,
+    0,
+  );
+  assert.equal(
+    (
+      await call(
+        "POST",
+        "/reflection-sessions",
+        { recordId: source.id },
+        alice.cookie,
+      )
+    ).statusCode,
+    201,
+  );
 });

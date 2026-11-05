@@ -188,19 +188,29 @@ export function domain(store) {
         sessionId: session.id,
         kindOfMessage: "question",
         questionIndex: session.questionIndex,
-        text: questionTexts[session.questionIndex],
+        text: (session.questions ?? questionTexts)[session.questionIndex],
         sender: "kkuro",
       })
     );
   }
-  function startReflection(user, body) {
+  function startReflection(user, body, generated) {
     return store.transaction(() => {
       const record = body.recordId ? own(body.recordId, user, "record") : null;
+      if (generated && record?.version !== generated.sourceVersion)
+        fail(
+          409,
+          "RECORD_CHANGED",
+          "질문을 만드는 동안 기록이 바뀌었어요. 새 기록을 확인한 뒤 다시 시작해주세요.",
+        );
       const session = store.insert("reflection_session", user, {
         recordId: record?.id ?? null,
         sourceEvidenceId: record?.evidenceId ?? null,
         status: "active",
         questionIndex: 0,
+        questionSource: generated ? "ai" : "manual",
+        ...(generated
+          ? { questions: generated.questions, aiModel: generated.model }
+          : {}),
       });
       return {
         session,

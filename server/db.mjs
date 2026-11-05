@@ -16,6 +16,7 @@ export function database(path) {
     CREATE TABLE IF NOT EXISTS sites(ownerId TEXT PRIMARY KEY REFERENCES users(id),version INTEGER NOT NULL,body TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS shares(token TEXT PRIMARY KEY,id TEXT NOT NULL UNIQUE,ownerId TEXT NOT NULL REFERENCES users(id),revoked INTEGER NOT NULL DEFAULT 0,body TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS previews(token TEXT PRIMARY KEY,ownerId TEXT NOT NULL REFERENCES users(id),expiresAt INTEGER NOT NULL,body TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS ai_usage(userId TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,day TEXT NOT NULL,attempts INTEGER NOT NULL,PRIMARY KEY(userId,day));
   `);
   const unpack = (r) =>
     r
