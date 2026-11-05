@@ -24,7 +24,7 @@
 
 ## 명세 구체화 / 차이
 
-- Auth: Google OAuth(PKCE)로 받은 Supabase access token을 `accountProof`로 제출하고 `getUser`로 검증합니다. 가입은 `accountProof`, `nickname`만 필요하며 `schoolProof`, `schoolId`, 학교 이메일 확인은 제거했습니다. OAuth 임시 세션은 서버 HttpOnly 세션으로 교환 후 브라우저에서 지웁니다.
+- Auth: 이메일을 요구하지 않는 카카오 OAuth(PKCE)로 받은 Supabase access token을 `accountProof`로 제출하고 `getUser`로 조회한 카카오 identity를 검증합니다. 이메일이 없는 카카오 계정도 허용하며, 익명 계정·다른 제공 업체·사용자 메타데이터의 provider 위조는 거부합니다. 가입은 `accountProof`, `nickname`만 필요하며 `schoolProof`, `schoolId`, 학교 이메일 확인은 제거했습니다. OAuth 임시 세션은 서버 HttpOnly 세션으로 교환 후 브라우저에서 지웁니다.
 - `/feed`와 태그는 본인 범위입니다. `visibility`는 `private`만 허용합니다. 학교 공개 기록은 비공개로 이전하고 공용 태그는 작성자별로 복사합니다. 외부 공개는 웹사이트에서 자료를 검토한 뒤 발급한 공유 링크로만 합니다.
 - 로컬 체험용 `/dev/session`은 production에서 등록되지 않습니다. 외부 인증 없이 가입되는 운영 우회 경로가 없습니다.
 - 같은 원본의 내용 버전마다 별도 Evidence를 만듭니다. 적용 시 확인한 최신 근거는 새 Evidence로 교체하므로 과거 공유 스냅샷의 오래된 근거까지 유효해지지 않습니다.
@@ -34,15 +34,19 @@
 
 ## 운영 전 남은 일
 
-- 비용 우선 배포 목표는 Cloudflare 무료 화면 호스팅 + Supabase Free(DB/Auth/Storage/Edge Functions). 계정과 Supabase 프로젝트는 생성됐고 공개 Auth 설정 조회(HTTP 200)까지 확인. 현재 SQLite·로컬 파일·Node 서버를 그대로 올릴 수 없으며, 무료 배포 이전과 검증은 미완료
-- OpenRouter 키별 예산·자동 충전 해제·ZDR only 설정, 실제 모델 응답 검증. 현재 동시 AI 호출 차단은 프로세스 단위이므로 Edge 전환 전에 DB 예약으로 변경
-- Supabase Google 제공 업체·OAuth 클라이언트·리디렉션을 설정하고 가입/재로그인/세션 만료를 실제 계정으로 검증
-- 호스팅, HTTPS, 백업/복구를 설정. SQLite와 업로드는 단일 인스턴스의 영구 저장소가 필요
+- 배포: https://kkuro.cirtuare.workers.dev — Cloudflare Free의 화면/API/SQLite Durable Object + Supabase Free의 Auth/비공개 Storage. 초기 제안의 Postgres·Edge Functions 이전은 생략하고 기존 SQLite 도메인을 재사용. 로컬 데이터는 운영에 자동 복사하지 않음
+- OpenRouter 키별 예산·자동 충전 해제·ZDR only 설정, 실제 모델 응답 검증. 동시 AI 호출 예약은 DB에 저장하고 60초 후 만료되도록 전환 완료
+- Supabase Site URL·리디렉션은 등록 완료. 카카오 개발자 앱과 Supabase 카카오 제공 업체(이메일 없이 허용)를 설정하고 가입/재로그인/세션 만료를 실제 계정으로 검증
+- 호스팅·HTTPS·영구 DB·비공개 파일 저장소 연결 완료. Cloudflare PITR 복구 훈련과 Supabase 파일의 정기 백업은 남음
 - 파일 형식·크기·시그니처는 검사하지만 악성코드 검사 서비스, 미사용 업로드 정리, 이미지 재인코딩은 아직 없음
 - 보관 기간과 계정 삭제 정책, 신고/차단 처리, 학생 서비스의 운영 절차 확정
 - 목록은 초기 규모용 메모리 필터 방식이며 사용량이 커지기 전 SQL 조건/커서 처리로 전환
-- 실서비스 부하, 멀티 서버, 외부 AI, 실제 Google 로그인, Docker 이미지 실행은 아직 검증하지 않음
+- 실서비스 부하, 멀티 서버, 외부 AI, 실제 카카오 로그인, Docker 이미지 실행은 아직 검증하지 않음
 
 ## 검증
 
-`npm test`, `npm run build`, `npm run test:e2e`로 확인합니다. E2E는 새 데이터 폴더와 독립된 브라우저에서 사진→회고→웹사이트 저장/새로고침→공유/회수를 통과해야 합니다. 테스트 사진은 제공된 목업 에셋입니다.
+`npm test`, `npm run test:fetch`, `npm run test:worker`, `npm run build`, `npm run test:e2e`로 확인합니다. Fetch 런타임과 workerd SQLite에서 동일한 권한·수정·회고·공유 API를 검증합니다. E2E는 새 데이터 폴더와 독립된 브라우저에서 사진→회고→웹사이트 저장/새로고침→공유/회수를 통과해야 합니다. 테스트 사진은 제공된 목업 에셋입니다.
+
+실제 배포 확인: 화면/콜백/API health 200, 비로그인 접근 401, 운영 체험 로그인 비활성화, Supabase Auth와 서버 간 토큰 조회 통신, 비공개 파일 저장·조회·중복 쓰기 차단·익명 접근 거부를 확인했습니다. 해당 확인에만 사용한 Auth 사용자와 Storage 파일은 제거했고 운영 앱 계정/기록은 생성하지 않았습니다. 실제 소셜 로그인은 제공 업체 설정 후 확인해야 합니다.
+
+`GET /auth/config`는 Supabase의 카카오 제공 업체 활성화 상태를 확인합니다. 미설정 상태에는 로그인 버튼이 비활성화되며, 설정을 켠 뒤 페이지를 새로고침하면 사용할 수 있습니다.

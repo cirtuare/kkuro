@@ -4,7 +4,7 @@
 
 명세 경로 앞에는 실제 서버에서 `/api`가 붙습니다. API-012·013은 통합했고 API-055는 초기 제외했습니다. 추가 전송/화면 조회 경로는 표 아래에 적습니다.
 
-학교 범위 제거: API-001 가입은 `accountProof`, `nickname`만 받으며 `schoolProof`를 요구하지 않습니다. API-002 로그인도 검증된 일반 Supabase 계정을 사용합니다. API-003 피드·API-010/011 태그는 본인 범위로 제한하고 기록/결과물 `visibility`는 `private`만 받습니다. 사용자·원본의 `schoolId`를 제거했습니다. Google OAuth 전환과 데이터 이전은 [구현 현황](implementation.md)에 정리했습니다. 아래 변경사항은 기존 XLSX 전체 기획 명세보다 우선합니다.
+학교 범위 제거: API-001 가입은 `accountProof`, `nickname`만 받으며 `schoolProof`를 요구하지 않습니다. API-002 로그인도 Supabase에서 검증된 카카오 계정을 사용하며 이메일은 요구하지 않습니다. API-003 피드·API-010/011 태그는 본인 범위로 제한하고 기록/결과물 `visibility`는 `private`만 받습니다. 사용자·원본의 `schoolId`를 제거했습니다. 카카오 OAuth 전환과 데이터 이전은 [구현 현황](implementation.md)에 정리했습니다. 아래 변경사항은 기존 XLSX 전체 기획 명세보다 우선합니다.
 
 OpenRouter 연결 확장: API-032 `POST /reflection-sessions`는 `mode: "manual" | "ai"`를 받으며 생략 시 기존 기본 질문을 사용합니다. `ai`는 본인 `recordId`와 비어 있지 않은 기록 글이 필요합니다. 서버에서 질문 3개를 만든 뒤 세션에 저장하며 `session.questionSource`로 구분합니다. `/me/reflections`의 `aiAvailable`은 서버 설정 유무입니다. 생성 실패나 원본 변경 시 세션을 생성하지 않습니다. 사용자당 하루 5회(UTC) 제한, `AI_DAILY_LIMIT`(429), `AI_IN_PROGRESS`/`RECORD_CHANGED`(409), `AI_NOT_CONFIGURED`/`AI_UNAVAILABLE`/`AI_BUDGET_EXHAUSTED`(503), `AI_INVALID_RESPONSE`(502)를 반환합니다. 예산·실제 배포 상태는 [README](../README.md#openrouter-회고-질문)를 봅니다.
 

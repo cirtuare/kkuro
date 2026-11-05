@@ -1,4 +1,4 @@
-import { id, now } from "./db.mjs";
+import { id, now } from "./store.mjs";
 import {
   fail,
   string,

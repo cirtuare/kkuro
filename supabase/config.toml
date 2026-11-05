@@ -1,0 +1,5 @@
+project_id = "kkuro"
+
+[auth]
+site_url = "https://kkuro.cirtuare.workers.dev"
+additional_redirect_urls = ["https://kkuro.cirtuare.workers.dev/auth/callback", "http://localhost:5173/auth/callback"]

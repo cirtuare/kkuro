@@ -1169,6 +1169,7 @@ form {
   line-height: 1.25;
   letter-spacing: -2px;
   margin: 18px 0 24px;
+  word-break: keep-all;
 }
 .login-story p {
   font-size: 16px;
@@ -1202,6 +1203,16 @@ form {
 .login-form form {
   margin-top: 20px;
   gap: 20px;
+}
+.button.kakao-login {
+  background: #fee500;
+  color: rgb(0 0 0 / 85%);
+  border-color: #fee500;
+  border-radius: 12px;
+}
+.kakao-login img {
+  width: 20px;
+  height: 20px;
 }
 .small-mascot {
   width: 48px;
@@ -1384,9 +1395,6 @@ form {
     font-size: 32px;
     letter-spacing: -1px;
     margin: 10px 0 14px;
-  }
-  .login-story h1 br:nth-child(2) {
-    display: none;
   }
   .login-story p {
     font-size: 14px;

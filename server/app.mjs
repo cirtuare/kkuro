@@ -1,20 +1,9 @@
-import Fastify, { LogController } from "fastify";
-import staticFiles from "@fastify/static";
-import rateLimit from "@fastify/rate-limit";
 import { createClient } from "@supabase/supabase-js";
 import { createHash, randomBytes } from "node:crypto";
-import {
-  mkdirSync,
-  existsSync,
-  writeFileSync,
-  readFileSync,
-  createReadStream,
-  copyFileSync,
-} from "node:fs";
-import { resolve, join } from "node:path";
-import { database, id, now } from "./db.mjs";
+import { id, now } from "./store.mjs";
 import { domain } from "./domain.mjs";
 import { createOpenRouter } from "./openrouter.mjs";
+import { accountSubject } from "./auth.mjs";
 import {
   fail,
   object,
@@ -41,8 +30,8 @@ export async function createApp(options = {}) {
   const devAuth = options.devAuth ?? process.env.ALLOW_DEV_AUTH === "true";
   const origin =
     options.origin ?? process.env.APP_ORIGIN ?? "http://localhost:5173";
-  const supabaseUrl = process.env.SUPABASE_URL;
-  const supabaseKey = process.env.SUPABASE_ANON_KEY;
+  const supabaseUrl = options.supabaseUrl ?? process.env.SUPABASE_URL;
+  const supabaseKey = options.supabaseKey ?? process.env.SUPABASE_ANON_KEY;
   let keyRole;
   if (supabaseKey?.split(".").length === 3) {
     try {
@@ -65,25 +54,13 @@ export async function createApp(options = {}) {
     throw Error(
       "Production requires HTTPS APP_ORIGIN, Supabase Auth and ALLOW_DEV_AUTH=false.",
     );
-  const dataDir = resolve(options.dataDir ?? process.env.DATA_DIR ?? "data");
-  mkdirSync(join(dataDir, "uploads"), { recursive: true });
-  const store = database(join(dataDir, "kkuro.sqlite"));
+  const { store, files } = options.store ? options : options.localStorage();
   const d = domain(store);
   const { db } = store;
   const ai = options.ai ?? createOpenRouter();
-  // shortcut: concurrent-call deduplication is per process; persist reservations when moving this API to multiple Edge instances.
-  const generating = new Set();
-  const app = Fastify({
-    logger: options.logger ?? false,
-    // Share URLs are bearer credentials; keep them out of routine request logs.
-    logController: new LogController({ disableRequestLogging: true }),
-    bodyLimit: 120000,
-    genReqId: id,
-  });
-  app.decorate("store", store);
-  app.decorate("domain", d);
-  app.addHook("onClose", async () => db.close());
-  await app.register(rateLimit, { max: 180, timeWindow: "1 minute" });
+  const app = options.app;
+  app.store = store;
+  app.domain = d;
   const supabase =
     supabaseUrl && supabaseKey
       ? createClient(supabaseUrl, supabaseKey, {
@@ -97,14 +74,8 @@ export async function createApp(options = {}) {
     const { data, error } = await supabase.auth.getUser(
       string(token, "계정 증명", 12000, 1),
     );
-    if (
-      error ||
-      !data.user?.id ||
-      data.user.is_anonymous ||
-      !data.user.email_confirmed_at
-    )
-      fail(401, "INVALID_PROOF", "로그인을 다시 진행해주세요.");
-    return { subject: data.user.id };
+    if (error) fail(401, "INVALID_PROOF", "카카오 로그인을 다시 진행해주세요.");
+    return accountSubject(data.user);
   }
   app.addHook("onRequest", async (req, reply) => {
     reply
@@ -154,7 +125,7 @@ export async function createApp(options = {}) {
     });
   });
   const routes = [];
-  app.decorate("apiRoutes", routes);
+  app.apiRoutes = routes;
   const api = (method, path, handler, isPublic = false) => {
     routes.push({ method, path });
     app.route({
@@ -197,12 +168,31 @@ export async function createApp(options = {}) {
   api(
     "GET",
     "/auth/config",
-    () => ({
-      devAuth,
-      configured: !!supabase,
-      supabaseUrl: supabaseUrl ?? null,
-      supabaseKey: supabaseKey ?? null,
-    }),
+    async () => {
+      let configured = false;
+      if (supabase) {
+        try {
+          const response = await fetch(supabaseUrl + "/auth/v1/settings", {
+            headers: { apikey: supabaseKey },
+            signal: AbortSignal.timeout(5000),
+          });
+          if (!response.ok) throw Error("Auth settings unavailable");
+          configured = (await response.json()).external?.kakao === true;
+        } catch {
+          fail(
+            503,
+            "AUTH_CONFIG_UNAVAILABLE",
+            "로그인 연결을 확인하지 못했어요. 잠시 후 다시 방문해주세요.",
+          );
+        }
+      }
+      return {
+        devAuth,
+        configured,
+        supabaseUrl: supabaseUrl ?? null,
+        supabaseKey: supabaseKey ?? null,
+      };
+    },
     true,
   );
   api(
@@ -246,37 +236,7 @@ export async function createApp(options = {}) {
           .get("local-demo");
         if (!user) {
           user = addUser("local-demo", "수민");
-          const photo = resolve("public/demo/interview.png");
-          if (existsSync(photo))
-            store.transaction(() => {
-              const bytes = readFileSync(photo);
-              const u = store.insert("upload", user, {
-                purpose: "record_photo",
-                filename: "프로젝트 인터뷰.png",
-                mimeType: "image/png",
-                sizeBytes: bytes.length,
-                status: "ready",
-              });
-              copyFileSync(photo, join(dataDir, "uploads", u.id));
-              const tag = { id: id(), name: "물길프로젝트" };
-              db.prepare("INSERT INTO tags VALUES(?,?,?,?)").run(
-                tag.id,
-                user.id,
-                tag.name,
-                tag.name,
-              );
-              d.withEvidence(
-                store.insert("record", user, {
-                  caption:
-                    "질문지를 고치니, 대답이 달라졌다.\n인터뷰 전에 서로의 질문을 읽어봤다. 어떻게 물어야 진짜 이야기가 나올까?",
-                  uploadIds: [u.id],
-                  tagIds: [tag.id],
-                  activityDate: now().slice(0, 10),
-                  visibility: "private",
-                }),
-                user,
-              );
-            });
+          options.seedDemo?.(store, d, user);
         }
         return session(user, reply);
       },
@@ -362,21 +322,16 @@ export async function createApp(options = {}) {
       status: "pending",
     };
   });
-  app.addContentTypeParser(
-    "application/octet-stream",
-    { parseAs: "buffer", bodyLimit: maxUpload },
-    (req, body, done) => done(null, body),
-  );
-  api("PUT", "/uploads/:uploadId/content", (req, reply) => {
+  api("PUT", "/uploads/:uploadId/content", async (req, reply) => {
     const u = d.own(req.params.uploadId, req.user, "upload");
     if (u.status !== "pending" || u.expiresAt < Date.now())
       fail(409, "UPLOAD_EXPIRED", "파일을 다시 선택해주세요.");
     if (!Buffer.isBuffer(req.body) || req.body.length !== u.sizeBytes)
       fail(422, "FILE_SIZE_MISMATCH", "파일 크기가 일치하지 않아요.");
-    writeFileSync(join(dataDir, "uploads", u.id), req.body);
+    await files.write(u.id, req.body);
     reply.code(204);
   });
-  api("POST", "/uploads/:uploadId/complete", (req) => {
+  api("POST", "/uploads/:uploadId/complete", async (req) => {
     let u = d.own(req.params.uploadId, req.user, "upload");
     if (u.status !== "pending")
       return {
@@ -384,10 +339,8 @@ export async function createApp(options = {}) {
         status: u.status,
         asset: u.status === "ready" ? { id: u.id } : null,
       };
-    const path = join(dataDir, "uploads", u.id);
-    if (!existsSync(path))
-      fail(422, "UPLOAD_INCOMPLETE", "파일 전송을 먼저 완료해주세요.");
-    const b = readFileSync(path);
+    const b = await files.read(u.id);
+    if (!b) fail(422, "UPLOAD_INCOMPLETE", "파일 전송을 먼저 완료해주세요.");
     const mime = b
       .subarray(0, 8)
       .equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
@@ -551,14 +504,18 @@ export async function createApp(options = {}) {
       "record",
     );
     string(record.caption, "기록의 글", 5000, 1);
-    if (generating.has(req.user.id))
-      fail(
-        409,
-        "AI_IN_PROGRESS",
-        "이미 질문을 만들고 있어요. 잠시만 기다려주세요.",
-      );
+    const reservation = randomToken();
     const day = now().slice(0, 10);
     store.transaction(() => {
+      const pending = db
+        .prepare("SELECT expiresAt FROM ai_reservations WHERE userId=?")
+        .get(req.user.id);
+      if (pending?.expiresAt > Date.now())
+        fail(
+          409,
+          "AI_IN_PROGRESS",
+          "이미 질문을 만들고 있어요. 잠시만 기다려주세요.",
+        );
       const usage = db
         .prepare("SELECT attempts FROM ai_usage WHERE userId=? AND day=?")
         .get(req.user.id, day);
@@ -571,8 +528,10 @@ export async function createApp(options = {}) {
       db.prepare(
         "INSERT INTO ai_usage(userId,day,attempts) VALUES(?,?,1) ON CONFLICT(userId,day) DO UPDATE SET attempts=attempts+1",
       ).run(req.user.id, day);
+      db.prepare(
+        "INSERT INTO ai_reservations VALUES(?,?,?) ON CONFLICT(userId) DO UPDATE SET token=excluded.token,expiresAt=excluded.expiresAt",
+      ).run(req.user.id, reservation, Date.now() + 60000);
     });
-    generating.add(req.user.id);
     try {
       // Keep network I/O outside the DB transaction; recheck the source before saving.
       const questions = await ai.questions(record);
@@ -584,7 +543,10 @@ export async function createApp(options = {}) {
       reply.code(201);
       return result;
     } finally {
-      generating.delete(req.user.id);
+      db.prepare("DELETE FROM ai_reservations WHERE userId=? AND token=?").run(
+        req.user.id,
+        reservation,
+      );
     }
   });
   api("GET", "/me/reflections", (req) => ({
@@ -817,7 +779,7 @@ export async function createApp(options = {}) {
   api(
     "GET",
     "/assets/:id",
-    (req, reply) => {
+    async (req, reply) => {
       const upload = d.find(req.params.id, "upload");
       if (upload.status !== "ready")
         fail(404, "NOT_FOUND", "파일을 찾을 수 없어요.");
@@ -835,34 +797,18 @@ export async function createApp(options = {}) {
           (s) => s.uploadIds.includes(upload.id) && d.readable(s, req.user),
         );
       if (!allowed) fail(404, "NOT_FOUND", "파일을 찾을 수 없어요.");
-      const path = join(dataDir, "uploads", upload.id);
-      if (!existsSync(path)) fail(404, "NOT_FOUND", "파일을 찾을 수 없어요.");
+      const bytes = await files.read(upload.id);
+      if (!bytes) fail(404, "NOT_FOUND", "파일을 찾을 수 없어요.");
       reply.type(upload.mimeType);
       if (upload.mimeType === "application/pdf")
         reply.header(
           "Content-Disposition",
           `attachment; filename="document.pdf"`,
         );
-      return reply.send(createReadStream(path));
+      return reply.send(bytes);
     },
     true,
   );
   api("GET", "/health", () => ({ status: "ok" }), true);
-  if (existsSync(resolve("dist"))) {
-    await app.register(staticFiles, { root: resolve("dist"), wildcard: false });
-    app.setNotFoundHandler((req, reply) => {
-      if (!req.url.startsWith("/api/") && req.method === "GET")
-        return reply.sendFile("index.html");
-      return reply.code(404).send({
-        error: {
-          code: "NOT_FOUND",
-          message: "요청한 경로가 없어요.",
-          retryable: false,
-        },
-        requestId: req.id,
-      });
-    });
-  }
-  await app.ready();
   return app;
 }

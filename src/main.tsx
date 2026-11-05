@@ -271,7 +271,7 @@ function Login({ onLogin }: { onLogin: (u: User) => void }) {
     const code = params.get("code");
     history.replaceState({}, "", "/auth/callback");
     if (!code || params.has("error")) {
-      setError("Google 로그인을 완료하지 못했어요. 다시 시도해주세요.");
+      setError("카카오 로그인을 완료하지 못했어요. 다시 시도해주세요.");
       return;
     }
     setBusy(true);
@@ -290,7 +290,9 @@ function Login({ onLogin }: { onLogin: (u: User) => void }) {
         } catch (err) {
           if (!(err instanceof ApiError) || err.code !== "ACCOUNT_NOT_FOUND")
             throw err;
-          const name = data.user?.user_metadata?.full_name;
+          const name =
+            data.user?.user_metadata?.full_name ??
+            data.user?.user_metadata?.name;
           result = await api("/auth/signup", "POST", {
             accountProof,
             nickname:
@@ -312,18 +314,21 @@ function Login({ onLogin }: { onLogin: (u: User) => void }) {
       }
     })();
   }, [client, onLogin]);
-  async function googleLogin() {
+  async function kakaoLogin() {
     if (!client) return;
     setBusy(true);
     setError("");
     try {
       const { error: authError } = await client.auth.signInWithOAuth({
-        provider: "google",
-        options: { redirectTo: location.origin + "/auth/callback" },
+        provider: "kakao",
+        options: {
+          redirectTo: location.origin + "/auth/callback",
+          scopes: "profile_nickname",
+        },
       });
       if (authError) throw authError;
     } catch {
-      setError("Google 로그인에 연결하지 못했어요. 다시 시도해주세요.");
+      setError("카카오 로그인에 연결하지 못했어요. 다시 시도해주세요.");
       setBusy(false);
     }
   }
@@ -369,11 +374,21 @@ function Login({ onLogin }: { onLogin: (u: User) => void }) {
       <section className="login-form">
         <img src="/kkuro.svg" className="small-mascot" alt="" />
         <h2>안녕, 기다리고 있었어.</h2>
-        <p>Google 계정으로 나의 기록을 시작해요.</p>
+        <p>카카오 계정으로 나의 기록을 시작해요.</p>
         <ErrorBox message={error || configError} />
-        <Button onClick={googleLogin} disabled={busy || !client}>
-          {busy ? "잠시만 기다려주세요" : "Google로 시작하기"}
+        <Button
+          className="kakao-login"
+          onClick={kakaoLogin}
+          disabled={busy || !client}
+        >
+          <img src="/kakao.svg" alt="" />
+          {busy ? "잠시만 기다려주세요" : "카카오 로그인"}
         </Button>
+        {config && !config.configured && (
+          <p className="helper" role="status">
+            카카오 로그인을 준비하고 있어요. 조금만 기다려주세요.
+          </p>
+        )}
         {config?.devAuth && (
           <div className="demo-entry">
             <p>먼저 꾸로를 둘러보고 싶다면</p>

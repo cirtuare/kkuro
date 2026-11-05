@@ -1,0 +1,8 @@
+{
+  "name": "kkuro-local-test",
+  "main": "worker-entry.mjs",
+  "compatibility_date": "2026-11-05",
+  "compatibility_flags": ["nodejs_compat"],
+  "durable_objects": { "bindings": [{ "name": "TEST_DB", "class_name": "TestDatabase" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["TestDatabase"] }]
+}

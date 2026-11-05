@@ -2,9 +2,9 @@ import { test, expect } from "@playwright/test";
 import { createHash } from "node:crypto";
 
 const authUrl = "https://kkuro-auth.example";
-const user = { id: "test-user", nickname: "구글 이름", bio: "" };
+const user = { id: "test-user", nickname: "카카오 이름", bio: "" };
 
-test("Google PKCE callback signs up once without school proof, clears temporary credentials and URL", async ({
+test("Kakao PKCE callback signs up once without school proof, clears temporary credentials and URL", async ({
   page,
 }) => {
   const errors: string[] = [];
@@ -41,7 +41,8 @@ test("Google PKCE callback signs up once without school proof, clears temporary 
   await page.route(authUrl + "/auth/v1/**", async (route) => {
     const url = new URL(route.request().url());
     if (url.pathname.endsWith("/authorize")) {
-      expect(url.searchParams.get("provider")).toBe("google");
+      expect(url.searchParams.get("provider")).toBe("kakao");
+      expect(url.searchParams.get("scopes")).toBe("profile_nickname");
       expect(url.searchParams.get("code_challenge_method")).toBe("s256");
       challenge = url.searchParams.get("code_challenge")!;
       const redirect = new URL(url.searchParams.get("redirect_to")!);
@@ -68,9 +69,8 @@ test("Google PKCE callback signs up once without school proof, clears temporary 
           expires_in: 3600,
           user: {
             id: user.id,
-            email: "user@example.com",
-            app_metadata: { provider: "google" },
-            user_metadata: { full_name: "구글 이름" },
+            app_metadata: { provider: "kakao" },
+            user_metadata: { full_name: "카카오 이름" },
           },
         },
       });
@@ -95,7 +95,11 @@ test("Google PKCE callback signs up once without school proof, clears temporary 
   });
   await page.goto("/");
   await expect(page.locator('input[type="email"]')).toHaveCount(0);
-  await page.getByRole("button", { name: "Google로 시작하기" }).click();
+  await page.screenshot({
+    path: "design/screenshots/login-desktop.png",
+    fullPage: true,
+  });
+  await page.getByRole("button", { name: "카카오 로그인" }).click();
   await expect(
     page.getByRole("heading", { name: "꾸로", exact: true }),
   ).toBeVisible();
@@ -131,10 +135,10 @@ test("cancelled OAuth callback cleans URL and permits another login", async ({
     "/auth/callback?error=access_denied&error_description=private-details",
   );
   await expect(page.getByRole("alert")).toContainText(
-    "Google 로그인을 완료하지 못했어요",
+    "카카오 로그인을 완료하지 못했어요",
   );
   await expect(page).toHaveURL(/\/auth\/callback$/);
   await expect(
-    page.getByRole("button", { name: "Google로 시작하기" }),
+    page.getByRole("button", { name: "카카오 로그인" }),
   ).toBeEnabled();
 });

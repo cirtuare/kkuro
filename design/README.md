@@ -12,3 +12,5 @@
 `figma-state.json`에 파일/페이지/핵심 노드 ID를 보관했습니다. `update-mockup.js`는 적용 시점의 마이그레이션 기록이며 현재 캔버스에 무조건 재실행하는 용도가 아닙니다. `figma-feed.png`는 최종 색상과 아이콘 대비를 확인한 Figma 화면입니다. `screenshots/`는 실제 앱 E2E에서 찍은 화면입니다.
 
 Figma 글꼴이 사용 가능해지면 Mockup/type 스타일과 해당 페이지의 텍스트에 Pretendard Regular/Medium/Bold를 적용하고 재검증하는 작업이 남아 있습니다.
+
+카카오 로그인 버튼: [공식 디자인 가이드](https://developers.kakao.com/docs/ko/kakaologin/design-guide)의 노란색과 [공식 SVG 리소스](https://developers.kakao.com/tool/images/resource/preview/login-complete-ko.svg)의 말풍선 심볼을 사용합니다. 앱 텍스트는 Pretendard로 유지합니다.

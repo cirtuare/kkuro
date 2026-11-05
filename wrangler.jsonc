@@ -1,0 +1,28 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "kkuro",
+  "main": "server/worker.mjs",
+  "account_id": "5a367db0a7ba52d898a7936dce7255b3",
+  "compatibility_date": "2026-11-05",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "minify": true,
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "KKURO_DB", "class_name": "KkuroDatabase" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["KkuroDatabase"] }],
+  "vars": {
+    "APP_ORIGIN": "https://kkuro.cirtuare.workers.dev",
+    "SUPABASE_URL": "https://dsefyjtkgzbfjctxirph.supabase.co",
+    "SUPABASE_ANON_KEY": "sb_publishable_EV71G0rwNtkOZVb-Z_yB4A_R2Ba1rNn",
+    "OPENROUTER_MODEL": "google/gemini-3.1-flash-lite"
+  },
+  "observability": { "enabled": false }
+}

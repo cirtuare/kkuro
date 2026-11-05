@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createApp } from "../server/app.mjs";
+import { createLocalApp as createApp } from "../server/local-app.mjs";
 const dataDir = mkdtempSync(join(tmpdir(), "kkuro-contract-"));
 const app = await createApp({ dataDir, production: false, devAuth: false });
 const normalize = (p) => p.replace(/\{[^}]+\}|:[A-Za-z]+/g, "{}");

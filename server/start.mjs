@@ -1,4 +1,4 @@
-import { createApp } from "./app.mjs";
+import { createLocalApp as createApp } from "./local-app.mjs";
 const app = await createApp({ logger: true });
 await app.listen({
   port: Number(process.env.PORT ?? 3000),

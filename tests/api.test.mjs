@@ -4,7 +4,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { createApp } from "../server/app.mjs";
+import { createLocalApp as createApp } from "../server/local-app.mjs";
+import { createApp as createSharedApp } from "../server/app.mjs";
+import { requestRouter } from "../server/router.mjs";
+import { database } from "../server/db.mjs";
+import { localFiles } from "../server/files.mjs";
 
 const origin = "http://localhost:5173";
 const png = Buffer.from(
@@ -13,6 +17,8 @@ const png = Buffer.from(
 );
 async function setup(t, options = {}) {
   const dataDir = mkdtempSync(join(tmpdir(), "kkuro-test-"));
+  const workerUrl = process.env.TEST_WORKER_URL;
+  const testDatabase = randomUUID();
   const verifyProof = async (token) => {
     if (!["alice", "bob", "elsewhere"].includes(token))
       throw Object.assign(Error("Invalid proof"), {
@@ -21,18 +27,59 @@ async function setup(t, options = {}) {
       });
     return { subject: token };
   };
-  const app = await createApp({
+  const config = {
     dataDir,
     origin,
     verifyProof,
     devAuth: false,
     ...options,
-  });
+  };
+  const native = process.env.TEST_FETCH_RUNTIME === "true";
+  const app = workerUrl
+    ? null
+    : native
+      ? await createSharedApp({
+          ...config,
+          app: requestRouter(),
+          store: database(join(dataDir, "kkuro.sqlite")),
+          files: localFiles(join(dataDir, "uploads")),
+        })
+      : await createApp(config);
   t.after(async () => {
-    await app.close();
+    if (app) {
+      if (native) app.store.db.close();
+      else await app.close();
+    }
     rmSync(dataDir, { recursive: true, force: true });
   });
   async function call(method, path, body, cookie, headers = {}) {
+    if (native || workerUrl) {
+      const dispatch = workerUrl ? fetch : (request) => app.fetch(request);
+      const response = await dispatch(
+        new Request((workerUrl ?? origin) + "/api" + path, {
+          method,
+          headers: {
+            origin,
+            "x-test-database": testDatabase,
+            ...(cookie ? { cookie } : {}),
+            ...(body !== undefined
+              ? { "content-type": "application/json" }
+              : {}),
+            ...headers,
+          },
+          ...(body === undefined
+            ? {}
+            : { body: Buffer.isBuffer(body) ? body : JSON.stringify(body) }),
+        }),
+      );
+      const text = await response.text();
+      return {
+        statusCode: response.status,
+        headers: Object.fromEntries(response.headers),
+        body: text,
+        json: () => JSON.parse(text),
+      };
+    }
     return app.inject({
       method,
       url: "/api" + path,
