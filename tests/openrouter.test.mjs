@@ -124,3 +124,45 @@ test("provider budget/errors and malformed or incomplete responses are sanitized
     code: "AI_UNAVAILABLE",
   });
 });
+
+test("letter and compose reject invented evidence, malformed blocks and unfinished output", async () => {
+  const sources = [
+    { evidenceId: "source-1", text: "나는 질문을 골랐다.", version: 1 },
+  ];
+  for (const method of ["letter", "compose"]) {
+    let payload;
+    const good = {
+      blocks: [
+        {
+          text: "질문을 고른 경험",
+          evidenceIds: ["source-1"],
+          layout: "split",
+        },
+      ],
+    };
+    const client = createOpenRouter({
+      apiKey: "test",
+      fetchImpl: async (_, init) => {
+        payload = JSON.parse(init.body);
+        return reply(JSON.stringify(good));
+      },
+    });
+    assert.deepEqual(await client[method]({ sources }), good.blocks);
+    assert.equal(payload.max_tokens, 2500);
+    assert.equal(payload.provider.zdr, true);
+    for (const blocks of [
+      [],
+      [{ ...good.blocks[0], evidenceIds: ["invented"] }],
+      [{ ...good.blocks[0], layout: "html" }],
+      [{ ...good.blocks[0], text: "x".repeat(1501) }],
+    ]) {
+      const bad = createOpenRouter({
+        apiKey: "test",
+        fetchImpl: async () => reply(JSON.stringify({ blocks })),
+      });
+      await assert.rejects(bad[method]({ sources }), {
+        code: "AI_INVALID_RESPONSE",
+      });
+    }
+  }
+});

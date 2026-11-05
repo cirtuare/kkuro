@@ -16,7 +16,10 @@ export async function createLocalApp(options = {}) {
     bodyLimit: 120000,
     genReqId: id,
   });
-  await http.register(rateLimit, { max: 180, timeWindow: "1 minute" });
+  await http.register(rateLimit, {
+    max: options.rateLimitMax ?? 180,
+    timeWindow: "1 minute",
+  });
   http.addContentTypeParser(
     "application/octet-stream",
     { parseAs: "buffer", bodyLimit: 10 * 1024 * 1024 },
@@ -67,7 +70,16 @@ export async function createLocalApp(options = {}) {
         });
     },
   });
-  app.addHook("onClose", async () => app.store.db.close());
+  const timer =
+    options.backgroundJobs === false
+      ? null
+      : setInterval(() => app.jobs.run().catch(() => undefined), 60000);
+  timer?.unref();
+  app.addHook("onClose", async () => {
+    clearInterval(timer);
+    await app.drain();
+    app.store.db.close();
+  });
   if (existsSync(resolve("dist"))) {
     await app.register(staticFiles, { root: resolve("dist"), wildcard: false });
     app.setNotFoundHandler((req, reply) => {

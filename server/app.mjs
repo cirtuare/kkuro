@@ -1,9 +1,13 @@
 import { createClient } from "@supabase/supabase-js";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { id, now } from "./store.mjs";
 import { domain } from "./domain.mjs";
 import { createOpenRouter } from "./openrouter.mjs";
 import { accountSubject } from "./auth.mjs";
+import { community } from "./community.mjs";
+import { activity } from "./activity.mjs";
+import { withAiBudget } from "./ai-budget.mjs";
+import { linkPreview } from "./link-preview.mjs";
 import {
   fail,
   object,
@@ -18,12 +22,6 @@ import {
 const hash = (value) => createHash("sha256").update(value).digest("hex");
 const randomToken = () => randomBytes(32).toString("base64url");
 const maxUpload = 10 * 1024 * 1024;
-const publicUser = (u) => ({
-  id: u.id,
-  nickname: u.nickname,
-  bio: u.bio,
-  createdAt: u.createdAt,
-});
 export async function createApp(options = {}) {
   const production =
     options.production ?? process.env.NODE_ENV === "production";
@@ -59,6 +57,26 @@ export async function createApp(options = {}) {
   const { db } = store;
   const ai = options.ai ?? createOpenRouter();
   const app = options.app;
+  const pending = new Set();
+  const defer = (promise) => {
+    const task = promise
+      .catch(() => undefined)
+      .finally(() => pending.delete(task));
+    pending.add(task);
+    options.defer?.(task);
+  };
+  app.drain = () => Promise.all([...pending]);
+  const social = community(store, d);
+  const jobs = activity({
+    store,
+    d,
+    social,
+    ai,
+    defer,
+    files,
+    deleteIdentity: options.deleteIdentity,
+  });
+  app.jobs = jobs;
   app.store = store;
   app.domain = d;
   const supabase =
@@ -104,7 +122,7 @@ export async function createApp(options = {}) {
           "SELECT users.* FROM sessions JOIN users ON users.id=sessions.userId WHERE hash=? AND expiresAt>?",
         )
         .get(hash(cookie), Date.now());
-      if (row) req.user = publicUser(row);
+      if (row && d.activeUser(row.id)) req.user = d.publicProfile(row.id);
     }
     if (!req.routeOptions.config.public && !req.user)
       fail(401, "AUTH_REQUIRED", "로그인 후 이용해주세요.");
@@ -135,9 +153,23 @@ export async function createApp(options = {}) {
       handler: async (req, reply) => {
         if (req.body !== undefined && !Buffer.isBuffer(req.body))
           object(req.body);
+        req.body ??= {};
         return handler(req, reply);
       },
     });
+  };
+  const internal = (handler) => (req, reply) => {
+    const token = options.internalToken ?? process.env.INTERNAL_JOB_TOKEN;
+    const actual = Buffer.from(req.headers.authorization ?? "");
+    const expected = Buffer.from(`Bearer ${token}`);
+    if (
+      !token ||
+      actual.length !== expected.length ||
+      !timingSafeEqual(actual, expected)
+    )
+      fail(403, "INTERNAL_ONLY", "내부 작업만 호출할 수 있어요.");
+    reply.code(202);
+    return handler(req);
   };
   function session(user, reply) {
     const token = randomToken();
@@ -150,7 +182,7 @@ export async function createApp(options = {}) {
       "Set-Cookie",
       `session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800${production ? "; Secure" : ""}`,
     );
-    return { user: publicUser(user) };
+    return { user: d.publicProfile(user.id) };
   }
   function addUser(subject, nickname) {
     const user = {
@@ -201,6 +233,17 @@ export async function createApp(options = {}) {
     async (req, reply) => {
       const account = await proof(req.body.accountProof);
       if (
+        store
+          .list("job")
+          .some(
+            (j) =>
+              j.task === "cleanup" &&
+              j.subject === account.subject &&
+              j.status !== "ready",
+          )
+      )
+        fail(409, "ACCOUNT_CLOSING", "탈퇴 처리가 끝난 뒤 다시 가입해주세요.");
+      if (
         db.prepare("SELECT id FROM users WHERE subject=?").get(account.subject)
       )
         fail(409, "ACCOUNT_EXISTS", "이미 가입한 계정이에요. 로그인해주세요.");
@@ -250,12 +293,101 @@ export async function createApp(options = {}) {
         ? req.user.nickname
         : string(p.nickname, "이름", 40, 1);
     const bio = p.bio === undefined ? req.user.bio : string(p.bio, "소개", 300);
+    if (p.profileUploadId !== undefined && p.profileUploadId !== null) {
+      const u = d.own(
+        string(p.profileUploadId, "프로필 사진", 100, 1),
+        req.user,
+        "upload",
+      );
+      if (
+        u.status !== "ready" ||
+        u.purpose !== "profile" ||
+        !u.mimeType.startsWith("image/")
+      )
+        fail(
+          422,
+          "INVALID_PROFILE_IMAGE",
+          "업로드가 완료된 프로필 사진을 선택해주세요.",
+        );
+    }
     db.prepare("UPDATE users SET nickname=?,bio=? WHERE id=?").run(
       nickname,
       bio,
       req.user.id,
     );
-    return { user: { ...req.user, nickname, bio } };
+    if (p.profileUploadId !== undefined) {
+      const old = store.get(`profile:${req.user.id}`)?.profileUploadId;
+      social.put("profile", `profile:${req.user.id}`, req.user, {
+        profileUploadId: p.profileUploadId,
+      });
+      if (old) jobs.cleanupUploads([old], req.user);
+    }
+    return { user: d.publicProfile(req.user.id) };
+  });
+  api("DELETE", "/me", async (req, reply) => {
+    if (req.body.confirm !== true)
+      fail(422, "CONFIRM_REQUIRED", "계정 탈퇴를 확인해주세요.");
+    const account = await proof(req.body.accountProof);
+    const current = db
+      .prepare("SELECT subject FROM users WHERE id=?")
+      .get(req.user.id);
+    if (account.subject !== current.subject)
+      fail(403, "PROOF_MISMATCH", "현재 계정으로 다시 로그인해주세요.");
+    store.transaction(() => {
+      const uploadIds = store
+        .list("upload")
+        .filter((u) => u.ownerId === req.user.id)
+        .map((u) => u.id);
+      db.prepare("DELETE FROM sessions WHERE userId=?").run(req.user.id);
+      db.prepare("DELETE FROM shares WHERE ownerId=?").run(req.user.id);
+      db.prepare("DELETE FROM previews WHERE ownerId=?").run(req.user.id);
+      db.prepare("DELETE FROM sites WHERE ownerId=?").run(req.user.id);
+      db.prepare("DELETE FROM tags WHERE ownerId=?").run(req.user.id);
+      db.prepare("DELETE FROM ai_usage WHERE userId=?").run(req.user.id);
+      db.prepare("DELETE FROM ai_reservations WHERE userId=?").run(req.user.id);
+      for (const m of store
+        .list("message")
+        .filter((m) => (m.senderId ?? m.ownerId) === req.user.id))
+        store.save(
+          m,
+          { text: "", cancelled: true, recordId: null, answerId: null },
+          { bump: false },
+        );
+      // Keep shared conversation IDs and the anonymized user row for other members' history.
+      db.prepare(
+        "DELETE FROM message_keys WHERE scope LIKE ? OR scope IN (SELECT id FROM documents WHERE ownerId=?)",
+      ).run(`%${req.user.id}%`, req.user.id);
+      db.prepare(
+        "DELETE FROM documents WHERE ownerId=? AND kind NOT IN ('message','conversation')",
+      ).run(req.user.id);
+      db.prepare("UPDATE users SET subject=?,nickname=?,bio='' WHERE id=?").run(
+        `deleted:${req.user.id}`,
+        "탈퇴한 사용자",
+        req.user.id,
+      );
+      store.insert(
+        "closed_account",
+        req.user,
+        { closed: true },
+        `closed:${req.user.id}`,
+      );
+      store.insert("job", req.user, {
+        task: "cleanup",
+        status: "queued",
+        uploadIds,
+        subject: account.subject,
+        attemptCount: 0,
+        nextAttemptAt: Date.now(),
+      });
+    });
+    jobs.schedule();
+    reply
+      .header(
+        "Set-Cookie",
+        `session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${production ? "; Secure" : ""}`,
+      )
+      .code(202);
+    return { status: "closing", requestedAt: now() };
   });
   api("POST", "/auth/logout", (req, reply) => {
     const c = req.headers.cookie
@@ -271,11 +403,27 @@ export async function createApp(options = {}) {
       )
       .code(204);
   });
-  api("GET", "/tags", (req) => ({
-    items: db
-      .prepare("SELECT id,name FROM tags WHERE ownerId=? ORDER BY name")
-      .all(req.user.id),
-  }));
+  api("GET", "/tags", (req) => {
+    const visible = new Set(
+      [...store.list("record"), ...store.list("artifact")]
+        .filter((s) => d.readable(s, req.user))
+        .flatMap((s) => s.tagIds ?? []),
+    );
+    const q = string(req.query.q ?? "", "검색어", 100).toLocaleLowerCase();
+    return page(
+      db
+        .prepare("SELECT * FROM tags")
+        .all()
+        .filter(
+          (t) =>
+            (t.ownerId === req.user.id || visible.has(t.id)) &&
+            t.name.toLocaleLowerCase().includes(q),
+        ),
+      req.query,
+      "name",
+      "asc",
+    );
+  });
   api("POST", "/tags", (req, reply) => {
     const name = string(req.body.name, "태그", 40, 1)
       .replace(/^#/, "")
@@ -378,6 +526,16 @@ export async function createApp(options = {}) {
           );
     const from = q.from ? date(q.from) : null;
     const to = q.to ? date(q.to) : null;
+    if (from && to && from > to)
+      fail(422, "INVALID_RANGE", "기간의 시작과 끝을 확인해주세요.");
+    if (q.kind) choice(q.kind, ["link", "file"], "결과물 종류");
+    if (q.kinds)
+      for (const kind of String(q.kinds).split(","))
+        choice(
+          kind,
+          ["record", "artifact", "reflection", "letter", "contribution"],
+          "자료 종류",
+        );
     const field = choice(
       q.sortBy ?? (personal ? "activityDate" : "createdAt"),
       ["activityDate", "createdAt"],
@@ -389,50 +547,95 @@ export async function createApp(options = {}) {
     const filtered = items.filter(
       (r) =>
         d.readable(r, user) &&
-        (!personal || r.ownerId === user.id) &&
-        (!q.origin || q.origin === "authored") &&
-        (!from || r.activityDate >= from) &&
-        (!to || r.activityDate <= to) &&
+        (!personal || d.member(r, user) || r.ownerId === user.id) &&
+        (!q.origin ||
+          (q.origin === "authored"
+            ? r.ownerId === user.id
+            : r.ownerId !== user.id)) &&
+        (!q.kinds ||
+          String(q.kinds)
+            .split(",")
+            .includes(
+              r.kind === "reflection_answer" ? "reflection" : r.kind,
+            )) &&
+        (!q.kind || (q.kind === "link" ? !!r.url : !r.url)) &&
+        (!from || (r.activityDate ?? r.createdAt.slice(0, 10)) >= from) &&
+        (!to || (r.activityDate ?? r.createdAt.slice(0, 10)) <= to) &&
         (!selectedTags.length ||
-          selectedTags.some((t) => r.tagIds.includes(t))),
+          selectedTags.some((t) =>
+            (
+              r.tagIds ??
+              store.get(store.get(r.sourceEvidenceId)?.sourceId)?.tagIds ??
+              []
+            ).includes(t),
+          )),
     );
-    const result = page(filtered, q, field, order);
-    return { ...result, items: result.items.map(d.sourceView) };
+    const result = page(
+      filtered.map((r) => ({
+        ...r,
+        activityDate: r.activityDate ?? r.createdAt.slice(0, 10),
+      })),
+      q,
+      field,
+      order,
+    );
+    return { ...result, items: result.items.map((s) => d.sourceView(s, user)) };
   }
   for (const kind of ["record", "artifact"]) {
     const plural = kind === "record" ? "records" : "artifacts";
     api("GET", `/me/${plural}`, (req) =>
       sourceList(store.list(kind), req.user, req.query, true),
     );
-    api("GET", `/${plural}/:id`, (req) => ({
-      [kind]: d.sourceView(d.read(req.params.id, req.user, kind)),
-    }));
+    api("GET", `/${plural}/:id`, (req) => {
+      const source = d.read(req.params.id, req.user, kind);
+      return {
+        [kind]: d.sourceView(source, req.user),
+        ...social.detail(source, req.user),
+      };
+    });
     api("POST", `/${plural}`, (req, reply) => {
-      const item = store.transaction(() =>
-        d.withEvidence(
+      const item = store.transaction(() => {
+        const item = d.withEvidence(
           store.insert(kind, req.user, d.sourceInput(req.body, req.user, kind)),
           req.user,
-        ),
-      );
+        );
+        if (kind === "record")
+          jobs.recordPrompt({
+            eventId: item.id,
+            eventType: "record_created",
+            recordId: item.id,
+            recipientUserId: req.user.id,
+          });
+        return item;
+      });
       reply.code(201);
-      return { [kind]: d.sourceView(item) };
+      return { [kind]: d.sourceView(item, req.user) };
     });
     api("PATCH", `/${plural}/:id`, (req) => ({
       [kind]: store.transaction(() => {
         const existing = d.own(req.params.id, req.user, kind);
-        return d.sourceView(
-          d.sourceSave(
-            existing,
-            d.sourceInput(req.body, req.user, kind, existing),
-            req.user,
-          ),
+        const updated = d.sourceSave(
+          existing,
+          d.sourceInput(req.body, req.user, kind, existing),
+          req.user,
         );
+        jobs.cleanupUploads(existing.uploadIds, req.user);
+        return d.sourceView(updated, req.user);
       }),
     }));
     api("DELETE", `/${plural}/:id`, (req, reply) => {
       store.transaction(() => {
-        const existing = d.own(req.params.id, req.user, kind);
-        store.save(existing, { deletedAt: now() });
+        const existing = store.get(req.params.id);
+        if (
+          !existing ||
+          existing.kind !== kind ||
+          existing.ownerId !== req.user.id
+        )
+          fail(404, "NOT_FOUND", "자료를 찾을 수 없어요.");
+        if (!existing.deletedAt) {
+          store.save(existing, { deletedAt: now() });
+          jobs.cleanupUploads(existing.uploadIds, req.user);
+        }
       });
       reply.code(204);
     });
@@ -443,47 +646,74 @@ export async function createApp(options = {}) {
   );
   api("GET", "/search", (req) => {
     const term = string(req.query.q ?? "", "검색어", 100).toLocaleLowerCase();
-    return page(
-      [...store.list("record"), ...store.list("artifact")]
-        .filter(
-          (r) =>
-            d.readable(r, req.user) &&
-            `${r.title ?? ""} ${r.caption}`.toLocaleLowerCase().includes(term),
-        )
-        .sort(
-          (a, b) =>
-            b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id),
-        )
-        .map(d.sourceView),
+    return sourceList(
+      [
+        ...store.list("record"),
+        ...store.list("artifact"),
+        ...store.list("reflection_answer"),
+      ].filter((r) =>
+        `${r.title ?? ""} ${r.caption ?? ""} ${r.text ?? ""}`
+          .toLocaleLowerCase()
+          .includes(term),
+      ),
+      req.user,
       req.query,
+      true,
     );
   });
-  api("GET", "/conversations", (req) => ({
-    items: [
-      {
-        conversation: {
-          id: `kkuro-${req.user.id}`,
-          kind: "kkuro",
-          title: "꾸로",
-        },
-        lastMessage:
-          store
-            .list("message")
-            .filter((m) => m.ownerId === req.user.id)
-            .sort((a, b) => b.sequence - a.sequence)[0] ?? null,
-        unreadCount: 0,
-      },
-    ],
-    nextCursor: null,
-  }));
-  api("GET", "/conversations/:id/messages", (req) => {
-    if (req.params.id !== `kkuro-${req.user.id}`)
-      fail(404, "NOT_FOUND", "대화를 찾을 수 없어요.");
-    return page(
-      store.list("message").filter((m) => m.ownerId === req.user.id),
+  api("GET", "/me/materials", (req) => {
+    const term = string(req.query.q ?? "", "검색어", 100).toLocaleLowerCase();
+    const items = [
+      "record",
+      "artifact",
+      "reflection_answer",
+      "contribution",
+      "letter",
+    ]
+      .flatMap((kind) => store.list(kind))
+      .filter(
+        (s) =>
+          d.readable(s, req.user) &&
+          (s.kind !== "letter" ||
+            (s.status === "ready" && !s.hidden && s.selectedBlockIds.length)) &&
+          (!s.evidenceId ||
+            d.evidence(d.viewerEvidence(s, req.user), req.user).sourceStatus !==
+              "unavailable"),
+      );
+    return sourceList(
+      items.filter((r) =>
+        `${r.title ?? ""} ${r.caption ?? ""} ${r.text ?? ""} ${r.role ?? ""} ${r.kind === "letter" ? "성장 편지" : ""}`
+          .toLocaleLowerCase()
+          .includes(term),
+      ),
+      req.user,
       req.query,
-      "sequence",
+      true,
     );
+  });
+  social.install(api, jobs, sourceList);
+  jobs.install(api, internal);
+  api("POST", "/link-previews", (req) => linkPreview(req.body.url));
+  api("GET", "/me/site/chapters", (req) => {
+    const items = [...store.list("record"), ...store.list("artifact")].filter(
+      (s) => d.readable(s, req.user),
+    );
+    const groups = new Map();
+    for (const source of items)
+      for (const key of source.tagIds.length
+        ? source.tagIds
+        : [source.activityDate.slice(0, 7)]) {
+        const group = groups.get(key) ?? {
+          id: key,
+          title:
+            db.prepare("SELECT name FROM tags WHERE id=?").get(key)?.name ??
+            key,
+          items: [],
+        };
+        group.items.push(d.sourceView(source, req.user));
+        groups.set(key, group);
+      }
+    return { items: [...groups.values()] };
   });
   api("POST", "/reflection-sessions", async (req, reply) => {
     const body = req.body ?? {};
@@ -498,42 +728,13 @@ export async function createApp(options = {}) {
         "AI_NOT_CONFIGURED",
         "AI 회고를 준비하고 있어요. 기본 질문으로 시작할 수 있어요.",
       );
-    const record = d.own(
+    const record = d.read(
       string(body.recordId, "기록", 100, 1),
       req.user,
       "record",
     );
     string(record.caption, "기록의 글", 5000, 1);
-    const reservation = randomToken();
-    const day = now().slice(0, 10);
-    store.transaction(() => {
-      const pending = db
-        .prepare("SELECT expiresAt FROM ai_reservations WHERE userId=?")
-        .get(req.user.id);
-      if (pending?.expiresAt > Date.now())
-        fail(
-          409,
-          "AI_IN_PROGRESS",
-          "이미 질문을 만들고 있어요. 잠시만 기다려주세요.",
-        );
-      const usage = db
-        .prepare("SELECT attempts FROM ai_usage WHERE userId=? AND day=?")
-        .get(req.user.id, day);
-      if ((usage?.attempts ?? 0) >= 5)
-        fail(
-          429,
-          "AI_DAILY_LIMIT",
-          "오늘의 AI 질문 생성 5회를 모두 사용했어요. 기본 질문으로 계속할 수 있어요.",
-        );
-      db.prepare(
-        "INSERT INTO ai_usage(userId,day,attempts) VALUES(?,?,1) ON CONFLICT(userId,day) DO UPDATE SET attempts=attempts+1",
-      ).run(req.user.id, day);
-      db.prepare(
-        "INSERT INTO ai_reservations VALUES(?,?,?) ON CONFLICT(userId) DO UPDATE SET token=excluded.token,expiresAt=excluded.expiresAt",
-      ).run(req.user.id, reservation, Date.now() + 60000);
-    });
-    try {
-      // Keep network I/O outside the DB transaction; recheck the source before saving.
+    return withAiBudget(store, req.user, async () => {
       const questions = await ai.questions(record);
       const result = d.startReflection(req.user, body, {
         questions,
@@ -542,12 +743,7 @@ export async function createApp(options = {}) {
       });
       reply.code(201);
       return result;
-    } finally {
-      db.prepare("DELETE FROM ai_reservations WHERE userId=? AND token=?").run(
-        req.user.id,
-        reservation,
-      );
-    }
+    });
   });
   api("GET", "/me/reflections", (req) => ({
     aiAvailable: ai.enabled,
@@ -561,7 +757,12 @@ export async function createApp(options = {}) {
   }));
   api("POST", "/reflection-sessions/:id/answers", (req, reply) => {
     reply.code(201);
-    return d.answer(req.user, req.params.id, req.body);
+    const result = d.answer(req.user, req.params.id, req.body);
+    jobs.completed(
+      req.user,
+      d.own(req.params.id, req.user, "reflection_session"),
+    );
+    return result;
   });
   api("PATCH", "/reflection-sessions/:id", (req) =>
     store.transaction(() => {
@@ -579,12 +780,14 @@ export async function createApp(options = {}) {
         const q = d.question(s, req.user);
         if (!q || q.id !== req.body.questionId)
           fail(409, "QUESTION_CHANGED", "현재 질문을 확인해주세요.");
+        store.save(q, { skipped: true }, { bump: false });
         patch = {
           questionIndex: s.questionIndex + 1,
           status: s.questionIndex >= 2 ? "completed" : "active",
         };
       }
       const next = store.save(s, patch, { bump: false });
+      jobs.completed(req.user, next);
       return { session: next, question: d.question(next, req.user) };
     }),
   );
@@ -615,10 +818,11 @@ export async function createApp(options = {}) {
     const e = d.evidence(req.params.id, req.user);
     return {
       evidence: e.evidence,
-      source: e.source ? d.sourceView(e.source) : null,
+      source: e.source ? d.sourceView(e.source, req.user) : null,
       capabilities: {
         canUse: e.sourceStatus !== "unavailable",
-        canShare: e.sourceStatus === "current",
+        canShare:
+          e.sourceStatus === "current" && d.canShare(e.source, req.user),
       },
     };
   });
@@ -626,14 +830,25 @@ export async function createApp(options = {}) {
     const s = d.site(req.user);
     return { site: s, ...d.preview(s.sections, req.user) };
   });
+  api("GET", "/me/site-drafts", (req) =>
+    page(
+      store
+        .list("draft")
+        .filter((x) => x.ownerId === req.user.id && x.status !== "applied"),
+      req.query,
+    ),
+  );
   api("POST", "/site-drafts", (req, reply) => {
     reply.code(201);
     return { draft: d.createDraft(req.user, req.body ?? {}) };
   });
   api("GET", "/site-drafts/:id", (req) => ({
     draft: d.own(req.params.id, req.user, "draft"),
-    assistantMessages: [],
-    job: null,
+    assistantMessages: store
+      .list("assistant_message")
+      .filter((m) => m.draftId === req.params.id)
+      .reverse(),
+    job: store.list("job").find((j) => j.draftId === req.params.id) ?? null,
   }));
   api("PATCH", "/site-drafts/:id/inputs", (req) => ({
     draft: d.updateInputs(req.params.id, req.user, req.body),
@@ -659,7 +874,30 @@ export async function createApp(options = {}) {
       (req.query.sectionIds ?? "").split(",").filter(Boolean),
       "공개 섹션",
     );
-    const sections = s.sections.filter((x) => selected.includes(x.id));
+    let sections = s.sections.filter((x) => selected.includes(x.id));
+    if (req.query.evidenceIds !== undefined) {
+      const materials = ids(
+        req.query.evidenceIds.split(",").filter(Boolean),
+        "공개 자료",
+      );
+      if (
+        materials.some(
+          (key) =>
+            !sections.some((section) => section.evidenceIds.includes(key)),
+        )
+      )
+        fail(
+          422,
+          "INVALID_SELECTION",
+          "선택한 섹션의 자료만 공개할 수 있어요.",
+        );
+      sections = sections.map((section) => ({
+        ...section,
+        displayEvidenceIds: section.evidenceIds.filter((key) =>
+          materials.includes(key),
+        ),
+      }));
+    }
     if (!sections.length || sections.length !== selected.length)
       fail(422, "INVALID_SELECTION", "공유할 섹션을 선택해주세요.");
     const p = d.preview(sections, req.user, true);
@@ -730,6 +968,7 @@ export async function createApp(options = {}) {
           sections: saved.sections,
           snapshotVersion: s.version,
           createdAt: now(),
+          profile: { nickname: req.user.nickname, bio: req.user.bio },
         }),
       );
       db.prepare("DELETE FROM previews WHERE token=?").run(
@@ -770,7 +1009,7 @@ export async function createApp(options = {}) {
     const owner = db.prepare("SELECT * FROM users WHERE id=?").get(s.ownerId);
     const snapshot = JSON.parse(s.body);
     return {
-      profile: { nickname: owner.nickname, bio: owner.bio },
+      profile: snapshot.profile ?? { nickname: owner.nickname, bio: owner.bio },
       sections: d.preview(snapshot.sections, owner, true).renderedSections,
       snapshotVersion: snapshot.snapshotVersion,
     };
@@ -784,6 +1023,15 @@ export async function createApp(options = {}) {
       if (upload.status !== "ready")
         fail(404, "NOT_FOUND", "파일을 찾을 수 없어요.");
       let allowed = req.user?.id === upload.ownerId;
+      if (!allowed && req.user)
+        allowed = store
+          .list("profile")
+          .some(
+            (p) =>
+              p.profileUploadId === upload.id &&
+              d.activeUser(p.ownerId) &&
+              !d.blocked(p.ownerId, req.user.id),
+          );
       if (!allowed && req.query.share) {
         const publicSite = shared(req.query.share);
         allowed = publicSite.sections.some((s) =>

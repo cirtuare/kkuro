@@ -55,6 +55,8 @@ export type User = {
   id: string;
   nickname: string;
   bio: string;
+  profileImageUrl?: string | null;
+  profileUploadId?: string | null;
 };
 export type Tag = { id: string; name: string };
 export type Source = {
@@ -62,7 +64,7 @@ export type Source = {
   kind: string;
   ownerId: string;
   authorId: string;
-  author?: { nickname: string };
+  author?: { nickname: string; profileImageUrl?: string | null };
   version: number;
   evidenceId: string;
   caption?: string;
@@ -74,6 +76,7 @@ export type Source = {
   tagIds: string[];
   tags: Tag[];
   uploadIds: string[];
+  sourceRecordIds?: string[];
   assets: { id: string; url: string; mimeType: string; filename: string }[];
 };
 export type Section = {

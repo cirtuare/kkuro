@@ -20,6 +20,10 @@
     "path": "/me"
   },
   {
+    "method": "DELETE",
+    "path": "/me"
+  },
+  {
     "method": "POST",
     "path": "/auth/logout"
   },
@@ -93,11 +97,195 @@
   },
   {
     "method": "GET",
+    "path": "/me/materials"
+  },
+  {
+    "method": "GET",
+    "path": "/users"
+  },
+  {
+    "method": "POST",
+    "path": "/records/:id/collaborations"
+  },
+  {
+    "method": "GET",
+    "path": "/me/collaborations"
+  },
+  {
+    "method": "PATCH",
+    "path": "/records/:id/collaborations/me"
+  },
+  {
+    "method": "GET",
+    "path": "/tags/:id/items"
+  },
+  {
+    "method": "GET",
+    "path": "/records/:id/comments"
+  },
+  {
+    "method": "POST",
+    "path": "/records/:id/comments"
+  },
+  {
+    "method": "PATCH",
+    "path": "/comments/:id"
+  },
+  {
+    "method": "DELETE",
+    "path": "/comments/:id"
+  },
+  {
+    "method": "PUT",
+    "path": "/records/:id/reactions/me"
+  },
+  {
+    "method": "DELETE",
+    "path": "/records/:id/reactions/me"
+  },
+  {
+    "method": "GET",
+    "path": "/conversations"
+  },
+  {
+    "method": "POST",
     "path": "/conversations"
   },
   {
     "method": "GET",
     "path": "/conversations/:id/messages"
+  },
+  {
+    "method": "POST",
+    "path": "/conversations/:id/messages"
+  },
+  {
+    "method": "PUT",
+    "path": "/conversations/:id/read"
+  },
+  {
+    "method": "DELETE",
+    "path": "/messages/:id"
+  },
+  {
+    "method": "POST",
+    "path": "/records/:id/replies"
+  },
+  {
+    "method": "PUT",
+    "path": "/records/:id/contributions/me"
+  },
+  {
+    "method": "GET",
+    "path": "/records/:id/visibility"
+  },
+  {
+    "method": "PATCH",
+    "path": "/records/:id/visibility"
+  },
+  {
+    "method": "PUT",
+    "path": "/records/:id/external-use-permissions"
+  },
+  {
+    "method": "PUT",
+    "path": "/artifacts/:id/contributions/me"
+  },
+  {
+    "method": "GET",
+    "path": "/artifacts/:id/visibility"
+  },
+  {
+    "method": "PATCH",
+    "path": "/artifacts/:id/visibility"
+  },
+  {
+    "method": "PUT",
+    "path": "/artifacts/:id/external-use-permissions"
+  },
+  {
+    "method": "GET",
+    "path": "/blocks"
+  },
+  {
+    "method": "PUT",
+    "path": "/blocks/:userId"
+  },
+  {
+    "method": "DELETE",
+    "path": "/blocks/:userId"
+  },
+  {
+    "method": "POST",
+    "path": "/reports"
+  },
+  {
+    "method": "GET",
+    "path": "/me/reports"
+  },
+  {
+    "method": "GET",
+    "path": "/me/preferences"
+  },
+  {
+    "method": "PATCH",
+    "path": "/me/preferences"
+  },
+  {
+    "method": "GET",
+    "path": "/me/notifications"
+  },
+  {
+    "method": "PATCH",
+    "path": "/notifications/:id"
+  },
+  {
+    "method": "POST",
+    "path": "/internal/record-prompt-jobs"
+  },
+  {
+    "method": "POST",
+    "path": "/internal/prompt-jobs"
+  },
+  {
+    "method": "POST",
+    "path": "/internal/notification-jobs"
+  },
+  {
+    "method": "PATCH",
+    "path": "/prompts/:id"
+  },
+  {
+    "method": "POST",
+    "path": "/letters"
+  },
+  {
+    "method": "GET",
+    "path": "/letters"
+  },
+  {
+    "method": "GET",
+    "path": "/letters/:id"
+  },
+  {
+    "method": "PATCH",
+    "path": "/letters/:id"
+  },
+  {
+    "method": "POST",
+    "path": "/site-drafts/:id/compose"
+  },
+  {
+    "method": "POST",
+    "path": "/site-drafts/:id/assistant-messages"
+  },
+  {
+    "method": "POST",
+    "path": "/link-previews"
+  },
+  {
+    "method": "GET",
+    "path": "/me/site/chapters"
   },
   {
     "method": "POST",
@@ -130,6 +318,10 @@
   {
     "method": "GET",
     "path": "/me/site"
+  },
+  {
+    "method": "GET",
+    "path": "/me/site-drafts"
   },
   {
     "method": "POST",

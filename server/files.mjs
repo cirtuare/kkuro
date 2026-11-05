@@ -1,11 +1,14 @@
 import { mkdirSync, writeFileSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { fail } from "./validation.mjs";
 
 export function localFiles(directory) {
   mkdirSync(directory, { recursive: true });
   return {
+    remove(id) {
+      return rm(join(directory, id), { force: true });
+    },
     write(id, bytes) {
       try {
         writeFileSync(join(directory, id), bytes, { flag: "wx" });

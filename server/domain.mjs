@@ -23,7 +23,81 @@ export function domain(store) {
     if (d.ownerId !== user.id) fail(404, "NOT_FOUND", "자료를 찾을 수 없어요.");
     return d;
   };
-  const readable = (d, user) => !!d && !d.deletedAt && d.ownerId === user.id;
+  const activeUser = (key) =>
+    !!db.prepare("SELECT id FROM users WHERE id=?").get(key) &&
+    !store.get(`closed:${key}`);
+  const blocked = (a, b) =>
+    !!(
+      store.get(`block:${a}:${b}`)?.active ||
+      store.get(`block:${b}:${a}`)?.active
+    );
+  const member = (source, user) => {
+    if (
+      !source ||
+      !user ||
+      source.deletedAt ||
+      !activeUser(source.ownerId) ||
+      blocked(source.ownerId, user.id)
+    )
+      return false;
+    if (source.ownerId === user.id) return true;
+    if (source.kind === "record")
+      return store.get(`collab:${source.id}:${user.id}`)?.status === "accepted";
+    if (source.kind === "artifact")
+      return (source.sourceRecordIds ?? []).some((key) => {
+        const record = store.get(key);
+        return (
+          record?.kind === "record" &&
+          readable(record, user) &&
+          member(record, user)
+        );
+      });
+    return false;
+  };
+  const readable = (source, user) =>
+    !!source &&
+    !!user &&
+    !source.deletedAt &&
+    activeUser(source.ownerId) &&
+    !blocked(source.ownerId, user.id) &&
+    (source.ownerId === user.id ||
+      (source.visibility === "participants" && member(source, user)));
+  function publicProfile(key) {
+    const u = db
+      .prepare("SELECT id,nickname,bio,createdAt FROM users WHERE id=?")
+      .get(key);
+    if (!u) return null;
+    const p = store.get(`profile:${key}`);
+    return {
+      ...u,
+      profileUploadId: p?.profileUploadId ?? null,
+      profileImageUrl: p?.profileUploadId
+        ? `/api/assets/${p.profileUploadId}`
+        : null,
+    };
+  }
+  function canShare(source, user, seen = new Set()) {
+    if (!readable(source, user) || seen.has(source.id)) return false;
+    seen.add(source.id);
+    if (source.sourceEvidenceId) {
+      const nested = store.get(source.sourceEvidenceId);
+      if (!nested || !canShare(store.get(nested.sourceId), user, new Set(seen)))
+        return false;
+    }
+    for (const key of dependencies(source)) {
+      const nested = store.get(key);
+      if (!nested || !canShare(store.get(nested.sourceId), user, new Set(seen)))
+        return false;
+    }
+    if (source.ownerId === user.id) return true;
+    const permission = source.externalUse;
+    return (
+      member(source, user) &&
+      (permission?.mode === "accepted_participants" ||
+        (permission?.mode === "selected_participants" &&
+          permission.allowedUserIds?.includes(user.id)))
+    );
+  }
   const read = (key, user, kind) => {
     const d = find(key, kind);
     if (!readable(d, user)) fail(404, "NOT_FOUND", "자료를 찾을 수 없어요.");
@@ -40,6 +114,23 @@ export function domain(store) {
     const e = evidenceFor(source, user);
     return store.save(source, { evidenceId: e.id }, { bump: false });
   }
+  function viewerEvidence(source, user) {
+    if (!user || source.ownerId === user.id) return source.evidenceId;
+    const key = `e:${source.id}:${user.id}:${source.version}`;
+    return (
+      store.get(key) ??
+      store.insert(
+        "evidence",
+        user,
+        {
+          sourceId: source.id,
+          sourceType: source.kind,
+          sourceVersion: source.version,
+        },
+        key,
+      )
+    ).id;
+  }
   function sourceSave(source, patch, user) {
     return withEvidence(store.save(source, patch), user);
   }
@@ -53,13 +144,19 @@ export function domain(store) {
       : source.version !== e.sourceVersion
         ? "review_required"
         : "current";
-    if (sourceStatus !== "unavailable" && source.sourceEvidenceId) {
-      const nested = evidence(source.sourceEvidenceId, user, seen);
-      if (
-        nested.sourceStatus === "unavailable" ||
-        nested.sourceStatus === "review_required"
-      )
-        sourceStatus = nested.sourceStatus;
+    if (sourceStatus !== "unavailable") {
+      for (const nestedKey of [
+        ...(source.sourceEvidenceId ? [source.sourceEvidenceId] : []),
+        ...dependencies(source),
+      ]) {
+        const nested = evidence(nestedKey, user, new Set(seen));
+        if (nested.sourceStatus === "unavailable") {
+          sourceStatus = "unavailable";
+          break;
+        }
+        if (nested.sourceStatus === "review_required")
+          sourceStatus = "review_required";
+      }
     }
     return {
       evidence: { ...e, sourceStatus },
@@ -67,6 +164,19 @@ export function domain(store) {
       sourceStatus,
       currentVersion: source?.version ?? null,
     };
+  }
+  function dependencies(source) {
+    return source.kind === "letter"
+      ? [
+          ...new Set(
+            (source.blocks ?? [])
+              .filter((b) => source.selectedBlockIds?.includes(b.id))
+              .flatMap((b) => b.evidenceIds),
+          ),
+        ]
+      : source.kind === "contribution"
+        ? (source.evidenceIds ?? [])
+        : [];
   }
   function checkedEvidence(keys, user) {
     return ids(keys, "선택 자료").map((key) => {
@@ -78,9 +188,15 @@ export function domain(store) {
   }
   function tags(keys, user) {
     return ids(keys, "태그", 10).map((key) => {
-      const t = db
-        .prepare("SELECT * FROM tags WHERE id=? AND ownerId=?")
-        .get(key, user.id);
+      const t =
+        db
+          .prepare("SELECT * FROM tags WHERE id=? AND ownerId=?")
+          .get(key, user.id) ??
+        ([...store.list("record"), ...store.list("artifact")].some(
+          (s) => readable(s, user) && s.tagIds?.includes(key),
+        )
+          ? db.prepare("SELECT * FROM tags WHERE id=?").get(key)
+          : null);
       if (!t) fail(422, "INVALID_TAG", "내가 만든 태그를 선택해주세요.");
       return key;
     });
@@ -108,7 +224,7 @@ export function domain(store) {
     if (create || body.visibility !== undefined)
       patch.visibility = choice(
         body.visibility ?? "private",
-        ["private"],
+        ["private", "participants"],
         "공개 범위",
       );
     if (create || body.uploadIds !== undefined)
@@ -119,6 +235,18 @@ export function domain(store) {
     )
       fail(422, "PHOTO_REQUIRED", "사진을 한 장 이상 올려주세요.");
     if (kind === "artifact") {
+      if (body.uploadId !== undefined)
+        patch.uploadIds = readyUploads([body.uploadId], user, kind);
+      if (create || body.sourceRecordIds !== undefined)
+        patch.sourceRecordIds = ids(
+          body.sourceRecordIds ?? [],
+          "관련 기록",
+        ).map((key) => {
+          const record = read(key, user, "record");
+          if (!member(record, user))
+            fail(403, "NOT_PARTICIPANT", "참여한 기록을 선택해주세요.");
+          return key;
+        });
       if (create || body.title !== undefined)
         patch.title = string(body.title, "제목", 200, 1);
       if (create || body.url !== undefined)
@@ -131,12 +259,27 @@ export function domain(store) {
     }
     return patch;
   }
-  function sourceView(d) {
-    const author = db
-      .prepare("SELECT id,nickname FROM users WHERE id=?")
-      .get(d.ownerId);
+  function sourceView(d, user) {
+    const author = publicProfile(d.ownerId);
     return {
       ...d,
+      ...(d.kind === "letter"
+        ? {
+            blocks: d.blocks.filter((b) => d.selectedBlockIds.includes(b.id)),
+            text: d.blocks
+              .filter((b) => d.selectedBlockIds.includes(b.id))
+              .map((b) => b.text)
+              .join("\n"),
+            title: "선택한 성장 편지",
+            evidenceIds: dependencies(d),
+          }
+        : {}),
+      ...(d.kind === "contribution"
+        ? { text: `${d.role}\n${d.reason}`, title: "내가 맡은 역할" }
+        : {}),
+      ...(user && readable(d, user)
+        ? { evidenceId: viewerEvidence(d, user) }
+        : {}),
       authorId: d.ownerId,
       author,
       tags: (d.tagIds ?? [])
@@ -163,10 +306,14 @@ export function domain(store) {
   function message(user, body) {
     const { sequence } = db
       .prepare(
-        "SELECT COALESCE(MAX(json_extract(body,'$.sequence')),0)+1 AS sequence FROM documents WHERE kind='message' AND ownerId=?",
+        "SELECT COALESCE(MAX(json_extract(body,'$.sequence')),0)+1 AS sequence FROM documents WHERE kind='message' AND json_extract(body,'$.conversationId')=?",
       )
-      .get(user.id);
-    return store.insert("message", user, { ...body, sequence });
+      .get(body.conversationId);
+    return store.insert("message", user, {
+      ...body,
+      senderId: body.sender === "kkuro" ? null : user.id,
+      sequence,
+    });
   }
   function question(session, user) {
     if (session.status !== "active") return null;
@@ -191,7 +338,17 @@ export function domain(store) {
   }
   function startReflection(user, body, generated) {
     return store.transaction(() => {
-      const record = body.recordId ? own(body.recordId, user, "record") : null;
+      const prompt = body.promptId ? own(body.promptId, user, "prompt") : null;
+      if (prompt?.sessionId) {
+        const session = own(prompt.sessionId, user, "reflection_session");
+        return {
+          session,
+          conversationId: `kkuro-${user.id}`,
+          question: question(session, user),
+        };
+      }
+      if (prompt?.recordId) body = { ...body, recordId: prompt.recordId };
+      const record = body.recordId ? read(body.recordId, user, "record") : null;
       if (generated && record?.version !== generated.sourceVersion)
         fail(
           409,
@@ -200,7 +357,9 @@ export function domain(store) {
         );
       const session = store.insert("reflection_session", user, {
         recordId: record?.id ?? null,
-        sourceEvidenceId: record?.evidenceId ?? null,
+        sourceEvidenceId: record ? viewerEvidence(record, user) : null,
+        tagId: body.tagId ? tags([body.tagId], user)[0] : null,
+        promptId: body.promptId ?? null,
         status: "active",
         questionIndex: 0,
         questionSource: generated ? "ai" : "manual",
@@ -208,6 +367,12 @@ export function domain(store) {
           ? { questions: generated.questions, aiModel: generated.model }
           : {}),
       });
+      if (prompt)
+        store.save(
+          prompt,
+          { status: "answered", sessionId: session.id },
+          { bump: false },
+        );
       return {
         session,
         conversationId: `kkuro-${user.id}`,
@@ -289,6 +454,8 @@ export function domain(store) {
       const sources = [];
       for (const key of section.evidenceIds ?? []) {
         const result = evidence(key, user);
+        if (publicOnly && result.source && !canShare(result.source, user))
+          result.sourceStatus = "unavailable";
         statuses[key] = result.sourceStatus;
         versions[key] = result.currentVersion;
         if (result.sourceStatus !== "current") {
@@ -296,7 +463,34 @@ export function domain(store) {
           if (publicOnly || result.sourceStatus === "unavailable")
             valid = false;
         }
-        if (result.source) sources.push(sourceView(result.source));
+        if (
+          result.source &&
+          result.sourceStatus !== "unavailable" &&
+          (!section.displayEvidenceIds ||
+            section.displayEvidenceIds.includes(key))
+        ) {
+          const view = sourceView(result.source, user);
+          sources.push(
+            publicOnly
+              ? Object.fromEntries(
+                  [
+                    "id",
+                    "kind",
+                    "title",
+                    "text",
+                    "caption",
+                    "activityDate",
+                    "url",
+                    "assets",
+                    "uploadIds",
+                    "tags",
+                  ]
+                    .filter((k) => view[k] !== undefined)
+                    .map((k) => [k, view[k]]),
+                )
+              : view,
+          );
+        }
       }
       if (valid) rendered.push({ ...section, sources });
     }
@@ -419,7 +613,8 @@ export function domain(store) {
           const e = evidence(key, user);
           if (
             body.acknowledgedEvidenceVersions?.[key] !== e.currentVersion ||
-            e.source.sourceEvidenceId
+            e.source.sourceEvidenceId ||
+            dependencies(e.source).length
           )
             fail(
               409,
@@ -450,6 +645,14 @@ export function domain(store) {
     own,
     read,
     readable,
+    member,
+    activeUser,
+    blocked,
+    publicProfile,
+    canShare,
+    viewerEvidence,
+    checkedEvidence,
+    message,
     evidence,
     withEvidence,
     sourceSave,

@@ -27,7 +27,7 @@ for (const r of rows) {
     r.D === "—"
       ? "통합/초기 제외"
       : routes.has(`${r.D} ${normalize(r.E)}`)
-        ? "초기 범위 연결"
+        ? "구현"
         : "미구현";
   md += `| ${r.A} | ${(r.A === "API-003" ? "내 기록과 태그별 피드" : r.C).replaceAll("|", "/")} | ${r.D} | \`${r.E}\` | ${status} |\n`;
 }

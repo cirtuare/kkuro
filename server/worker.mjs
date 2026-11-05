@@ -4,6 +4,7 @@ import { createApp } from "./app.mjs";
 import { durableDatabase } from "./durable-db.mjs";
 import { supabaseFiles } from "./supabase-files.mjs";
 import { createOpenRouter } from "./openrouter.mjs";
+import { createClient } from "@supabase/supabase-js";
 
 // shortcut: one SQLite Durable Object suits the initial pilot; partition data before a larger rollout.
 export class KkuroDatabase extends DurableObject {
@@ -23,13 +24,40 @@ export class KkuroDatabase extends DurableObject {
           apiKey: env.OPENROUTER_API_KEY,
           model: env.OPENROUTER_MODEL,
         }),
+        defer: (promise) => ctx.waitUntil(promise),
+        internalToken: env.INTERNAL_JOB_TOKEN,
+        async deleteIdentity(subject) {
+          const client = createClient(
+            env.SUPABASE_URL,
+            env.SUPABASE_STORAGE_KEY,
+            { auth: { persistSession: false } },
+          );
+          const { error } = await client.auth.admin.deleteUser(subject);
+          if (error && error.status !== 404)
+            throw Error("Identity deletion pending");
+        },
       });
+      if ((await ctx.storage.getAlarm()) === null && this.app.jobs.nextWake())
+        await ctx.storage.setAlarm(this.app.jobs.nextWake());
     });
   }
 
   async fetch(request) {
     await this.ready;
-    return this.app.fetch(request);
+    const response = await this.app.fetch(request);
+    const next = this.app.jobs.nextWake();
+    if (next && (await this.ctx.storage.getAlarm()) === null)
+      await this.ctx.storage.setAlarm(next);
+    return response;
+  }
+  async alarm() {
+    await this.ready;
+    try {
+      await this.app.jobs.run();
+    } finally {
+      const next = this.app.jobs.nextWake();
+      if (next) await this.ctx.storage.setAlarm(next);
+    }
   }
 }
 

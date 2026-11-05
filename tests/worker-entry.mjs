@@ -20,7 +20,11 @@ export class TestDatabase extends DurableObject {
             fail(401, "INVALID_PROOF", "Invalid proof");
           return { subject: token };
         },
+        defer: (p) => ctx.waitUntil(p),
         files: {
+          async remove(id) {
+            blobs.delete(id);
+          },
           async write(id, bytes) {
             if (blobs.has(id)) fail(409, "UPLOAD_ALREADY_SENT", "Already sent");
             blobs.set(id, bytes);

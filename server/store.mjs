@@ -19,6 +19,7 @@ export function initializeSchema(db) {
 }
 
 export function documentStore(db, transaction) {
+  let transactionDepth = 0;
   const unpack = (r) =>
     r
       ? {
@@ -34,7 +35,17 @@ export function documentStore(db, transaction) {
       : null;
   return {
     db,
-    transaction,
+    transaction(fn) {
+      if (transactionDepth) return fn();
+      return transaction(() => {
+        transactionDepth++;
+        try {
+          return fn();
+        } finally {
+          transactionDepth--;
+        }
+      });
+    },
     get(key) {
       return unpack(db.prepare("SELECT * FROM documents WHERE id=?").get(key));
     },

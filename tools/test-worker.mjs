@@ -56,8 +56,10 @@ try {
     [
       "--test",
       "--test-name-pattern",
-      "identity proof|upload verifies|record and artifact|reflection resend|only drafts|sharing binds|preview must",
+      "identity proof|upload verifies|record and artifact|reflection resend|only drafts|sharing binds|preview must|community:|activity: contracts",
       "tests/api.test.mjs",
+      "tests/community.test.mjs",
+      "tests/activity.test.mjs",
     ],
     {
       env: { ...process.env, TEST_WORKER_URL: url },

@@ -6,6 +6,11 @@ export function supabaseFiles(url, key) {
     auth: { persistSession: false, autoRefreshToken: false },
   }).storage.from("kkuro-private");
   return {
+    async remove(id) {
+      const { error } = await bucket.remove([id]);
+      if (error)
+        fail(503, "STORAGE_UNAVAILABLE", "파일 정리를 다시 시도하고 있어요.");
+    },
     async write(id, bytes) {
       const { error } = await bucket.upload(id, bytes, {
         contentType: "application/octet-stream",

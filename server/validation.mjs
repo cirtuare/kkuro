@@ -59,8 +59,8 @@ export function url(v) {
   } catch {
     fail(422, "INVALID_INPUT", "올바른 링크를 입력해주세요.");
   }
-  if (!["http:", "https:"].includes(u.protocol) || u.username || u.password)
-    fail(422, "INVALID_INPUT", "http 또는 https 링크를 입력해주세요.");
+  if (u.protocol !== "https:" || u.username || u.password)
+    fail(422, "INVALID_INPUT", "https 링크를 입력해주세요.");
   return u.href;
 }
 export function page(items, q = {}, field = "createdAt", order = "desc") {
