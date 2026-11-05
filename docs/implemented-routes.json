@@ -1,0 +1,186 @@
+[
+  {
+    "method": "GET",
+    "path": "/auth/config"
+  },
+  {
+    "method": "POST",
+    "path": "/auth/signup"
+  },
+  {
+    "method": "POST",
+    "path": "/auth/login"
+  },
+  {
+    "method": "GET",
+    "path": "/me"
+  },
+  {
+    "method": "PATCH",
+    "path": "/me"
+  },
+  {
+    "method": "POST",
+    "path": "/auth/logout"
+  },
+  {
+    "method": "GET",
+    "path": "/tags"
+  },
+  {
+    "method": "POST",
+    "path": "/tags"
+  },
+  {
+    "method": "POST",
+    "path": "/uploads"
+  },
+  {
+    "method": "PUT",
+    "path": "/uploads/:uploadId/content"
+  },
+  {
+    "method": "POST",
+    "path": "/uploads/:uploadId/complete"
+  },
+  {
+    "method": "GET",
+    "path": "/me/records"
+  },
+  {
+    "method": "GET",
+    "path": "/records/:id"
+  },
+  {
+    "method": "POST",
+    "path": "/records"
+  },
+  {
+    "method": "PATCH",
+    "path": "/records/:id"
+  },
+  {
+    "method": "DELETE",
+    "path": "/records/:id"
+  },
+  {
+    "method": "GET",
+    "path": "/me/artifacts"
+  },
+  {
+    "method": "GET",
+    "path": "/artifacts/:id"
+  },
+  {
+    "method": "POST",
+    "path": "/artifacts"
+  },
+  {
+    "method": "PATCH",
+    "path": "/artifacts/:id"
+  },
+  {
+    "method": "DELETE",
+    "path": "/artifacts/:id"
+  },
+  {
+    "method": "GET",
+    "path": "/feed"
+  },
+  {
+    "method": "GET",
+    "path": "/search"
+  },
+  {
+    "method": "GET",
+    "path": "/conversations"
+  },
+  {
+    "method": "GET",
+    "path": "/conversations/:id/messages"
+  },
+  {
+    "method": "POST",
+    "path": "/reflection-sessions"
+  },
+  {
+    "method": "GET",
+    "path": "/me/reflections"
+  },
+  {
+    "method": "POST",
+    "path": "/reflection-sessions/:id/answers"
+  },
+  {
+    "method": "PATCH",
+    "path": "/reflection-sessions/:id"
+  },
+  {
+    "method": "PATCH",
+    "path": "/reflection-answers/:id"
+  },
+  {
+    "method": "DELETE",
+    "path": "/reflection-answers/:id"
+  },
+  {
+    "method": "GET",
+    "path": "/evidence/:id"
+  },
+  {
+    "method": "GET",
+    "path": "/me/site"
+  },
+  {
+    "method": "POST",
+    "path": "/site-drafts"
+  },
+  {
+    "method": "GET",
+    "path": "/site-drafts/:id"
+  },
+  {
+    "method": "PATCH",
+    "path": "/site-drafts/:id/inputs"
+  },
+  {
+    "method": "PATCH",
+    "path": "/site-drafts/:id/sections/:sectionId"
+  },
+  {
+    "method": "GET",
+    "path": "/site-drafts/:id/preview"
+  },
+  {
+    "method": "POST",
+    "path": "/site-drafts/:id/apply"
+  },
+  {
+    "method": "GET",
+    "path": "/me/site/preview"
+  },
+  {
+    "method": "POST",
+    "path": "/me/site/shares"
+  },
+  {
+    "method": "GET",
+    "path": "/me/site/shares"
+  },
+  {
+    "method": "DELETE",
+    "path": "/me/site/shares/:id"
+  },
+  {
+    "method": "GET",
+    "path": "/sites/:token"
+  },
+  {
+    "method": "GET",
+    "path": "/assets/:id"
+  },
+  {
+    "method": "GET",
+    "path": "/health"
+  }
+]

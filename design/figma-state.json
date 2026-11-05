@@ -1,0 +1,27 @@
+{
+  "fileKey": "tr6x4yOctyhtQrH9LIMKfr",
+  "sessionId": "8d262129-977a-4b44-83bc-5d949e284132",
+  "pageId": "17:64",
+  "pageName": "idea2 목업 | 사용자 흐름",
+  "scope": "Mockup color and typography reconciliation; simplified API interactions",
+  "primary": "#2B52A3",
+  "secondary": "#B3C4E9",
+  "font": "Pretendard",
+  "fontStatus": "applied in app; Figma cloud lacks Pretendard and retains Noto Sans KR",
+  "reviewedMainScreens": 16,
+  "styledTextNodes": 532,
+  "repository": "https://github.com/cirtuare/kkuro",
+  "screens": {
+    "feed": "17:82",
+    "recordForm": "17:158",
+    "recordDetail": "17:199",
+    "reflection": "17:287",
+    "records": "17:390",
+    "artifactForm": "17:436",
+    "artifactDetail": "17:474",
+    "site": "17:344",
+    "editor": "17:545",
+    "sharePreview": "17:620",
+    "profile": "35:201"
+  }
+}
