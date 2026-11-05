@@ -323,7 +323,8 @@ function Login({ onLogin }: { onLogin: (u: User) => void }) {
         provider: "kakao",
         options: {
           redirectTo: location.origin + "/auth/callback",
-          scopes: "profile_nickname",
+          // Supabase's `scopes` appends to Kakao defaults; override `scope` to request no profile fields.
+          queryParams: { scope: "" },
         },
       });
       if (authError) throw authError;

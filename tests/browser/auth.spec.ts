@@ -2,9 +2,9 @@ import { test, expect } from "@playwright/test";
 import { createHash } from "node:crypto";
 
 const authUrl = "https://kkuro-auth.example";
-const user = { id: "test-user", nickname: "카카오 이름", bio: "" };
+const user = { id: "test-user", nickname: "꾸로 친구", bio: "" };
 
-test("Kakao PKCE callback signs up once without school proof, clears temporary credentials and URL", async ({
+test("Kakao PKCE overrides default consent scopes and signs up without email or profile, clearing credentials and URL", async ({
   page,
 }) => {
   const errors: string[] = [];
@@ -42,7 +42,8 @@ test("Kakao PKCE callback signs up once without school proof, clears temporary c
     const url = new URL(route.request().url());
     if (url.pathname.endsWith("/authorize")) {
       expect(url.searchParams.get("provider")).toBe("kakao");
-      expect(url.searchParams.get("scopes")).toBe("profile_nickname");
+      expect(url.searchParams.has("scopes")).toBe(false);
+      expect(url.searchParams.get("scope")).toBe("");
       expect(url.searchParams.get("code_challenge_method")).toBe("s256");
       challenge = url.searchParams.get("code_challenge")!;
       const redirect = new URL(url.searchParams.get("redirect_to")!);
@@ -70,7 +71,7 @@ test("Kakao PKCE callback signs up once without school proof, clears temporary c
           user: {
             id: user.id,
             app_metadata: { provider: "kakao" },
-            user_metadata: { full_name: "카카오 이름" },
+            user_metadata: {},
           },
         },
       });

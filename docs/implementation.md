@@ -25,6 +25,7 @@
 ## 명세 구체화 / 차이
 
 - Auth: 이메일을 요구하지 않는 카카오 OAuth(PKCE)로 받은 Supabase access token을 `accountProof`로 제출하고 `getUser`로 조회한 카카오 identity를 검증합니다. 이메일이 없는 카카오 계정도 허용하며, 익명 계정·다른 제공 업체·사용자 메타데이터의 provider 위조는 거부합니다. 가입은 `accountProof`, `nickname`만 필요하며 `schoolProof`, `schoolId`, 학교 이메일 확인은 제거했습니다. OAuth 임시 세션은 서버 HttpOnly 세션으로 교환 후 브라우저에서 지웁니다.
+- 카카오 동의항목은 요청하지 않습니다. Supabase가 기본으로 붙이는 `account_email`, `profile_image`, `profile_nickname`을 `queryParams.scope = ""`로 덮어써 KOE205를 방지합니다. `Allow users without an email`은 응답에 이메일이 없어도 가입을 허용하는 옵션이며 요청 동의항목을 제거하지는 않습니다. 카카오 닉네임이 없으면 `꾸로 친구`를 사용하고 앱 프로필에서 수정합니다.
 - `/feed`와 태그는 본인 범위입니다. `visibility`는 `private`만 허용합니다. 학교 공개 기록은 비공개로 이전하고 공용 태그는 작성자별로 복사합니다. 외부 공개는 웹사이트에서 자료를 검토한 뒤 발급한 공유 링크로만 합니다.
 - 로컬 체험용 `/dev/session`은 production에서 등록되지 않습니다. 외부 인증 없이 가입되는 운영 우회 경로가 없습니다.
 - 같은 원본의 내용 버전마다 별도 Evidence를 만듭니다. 적용 시 확인한 최신 근거는 새 Evidence로 교체하므로 과거 공유 스냅샷의 오래된 근거까지 유효해지지 않습니다.

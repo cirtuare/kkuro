@@ -41,11 +41,11 @@ npm run test:e2e      # 별도 테스트 데이터와 브라우저로 핵심 흐
 ## 실제 인증 / 배포
 
 1. Supabase 프로젝트의 URL과 publishable/anon key를 `.env`의 `SUPABASE_URL`, `SUPABASE_ANON_KEY`에 설정합니다. 이 항목에 service-role key를 넣지 않습니다.
-2. [카카오 OAuth 설정](https://supabase.com/docs/guides/auth/social-sign-in/auth-kakao)에 따라 Kakao Developers에서 꾸로 앱을 만들고 카카오 로그인을 켭니다. REST API 키의 Redirect URI에 `https://dsefyjtkgzbfjctxirph.supabase.co/auth/v1/callback`을 등록합니다. Supabase Authentication → Sign In / Providers → Kakao에 REST API 키(Client ID)와 활성화한 Client Secret을 입력하고 **Allow users without an email**을 켭니다. 동의항목은 `profile_nickname`만 사용합니다. 앱은 이메일·프로필 사진을 요청하지 않습니다. 비밀값은 저장소에 넣지 않습니다.
+2. [카카오 OAuth 설정](https://supabase.com/docs/guides/auth/social-sign-in/auth-kakao)에 따라 Kakao Developers에서 꾸로 앱을 만들고 카카오 로그인을 켭니다. REST API 키의 Redirect URI에 `https://dsefyjtkgzbfjctxirph.supabase.co/auth/v1/callback`을 등록합니다. Supabase Authentication → Sign In / Providers → Kakao에 REST API 키(Client ID)와 활성화한 Client Secret을 입력하고 **Allow users without an email**을 켭니다. 이메일·프로필 사진·카카오 닉네임은 요청하지 않으므로 해당 동의항목을 켤 필요가 없습니다. 앱 닉네임은 `꾸로 친구`로 시작해 프로필에서 수정합니다. Supabase의 Kakao 제공 업체는 기본 동의항목 세 개를 붙이므로 `scopes` 대신 `queryParams: { scope: "" }`로 최종 요청을 덮어씁니다. 비밀값은 저장소에 넣지 않습니다.
 3. Supabase Site URL(`https://kkuro.cirtuare.workers.dev`)과 운영/로컬 `/auth/callback` 리디렉션은 등록했습니다. 설정은 `supabase/config.toml`에 기록했습니다. 학교 도메인·인증 메일·SMTP 설정은 필요하지 않습니다.
 4. 현 Node 서버를 실행할 경우 `APP_ORIGIN=https://서비스주소`, `ALLOW_DEV_AUTH=false`, `NODE_ENV=production`, `HOST=0.0.0.0`을 설정하고 `npm run build && npm start` 또는 Dockerfile로 실행합니다. `data/` 영구 볼륨과 정기 백업이 필요합니다.
 
-**Cloudflare Free + Supabase Free** 계정에 배포했습니다. 화면·API·영구 SQLite DB·비공개 파일 저장소가 연결되어 있습니다. 카카오 제공 업체와 OpenRouter 실제 키는 아직 미설정입니다. 로컬의 체험 계정과 자료는 운영에 복사하지 않았습니다.
+**Cloudflare Free + Supabase Free** 계정에 배포했습니다. 화면·API·영구 SQLite DB·비공개 파일 저장소가 연결되어 있습니다. 카카오 제공 업체 설정을 완료했고, OpenRouter 실제 키는 아직 미설정입니다. 로컬의 체험 계정과 자료는 운영에 복사하지 않았습니다.
 
 Wrangler 로그인 후 `npm run deploy`로 재배포합니다. 최초 서버 키 등록은 `npx wrangler secret put SUPABASE_STORAGE_KEY`로 입력합니다. `OPENROUTER_API_KEY`도 같은 방식으로 등록하며, `SUPABASE_ANON_KEY`는 공개용 키만 사용합니다. 비밀값을 `.env`, `.dev.vars`에 보관할 경우 모두 Git에서 제외됩니다. 로컬 Worker 검증은 `npm run test:worker`로 실행합니다.
 
