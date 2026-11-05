@@ -19,10 +19,7 @@ async function setup(t, options = {}) {
         statusCode: 401,
         code: "INVALID_PROOF",
       });
-    return {
-      subject: token,
-      schoolId: token === "elsewhere" ? "other-school" : "school",
-    };
+    return { subject: token };
   };
   const app = await createApp({
     dataDir,
@@ -46,7 +43,6 @@ async function setup(t, options = {}) {
   async function user(name) {
     const r = await call("POST", "/auth/signup", {
       accountProof: name,
-      schoolProof: name,
       nickname: name,
     });
     assert.equal(r.statusCode, 201, r.body);
@@ -124,7 +120,7 @@ async function setup(t, options = {}) {
   return { app, call, user, photo, record, draft };
 }
 
-test("identity proof, school match, cookie flags, CSRF and private files", async (t) => {
+test("identity proof, cookie flags, CSRF and private files", async (t) => {
   const { call, user, record } = await setup(t);
   const alice = await user("alice");
   const bob = await user("bob");
@@ -132,12 +128,11 @@ test("identity proof, school match, cookie flags, CSRF and private files", async
   assert.equal(
     (
       await call("POST", "/auth/signup", {
-        accountProof: "elsewhere",
-        schoolProof: "alice",
+        accountProof: "invalid",
         nickname: "bad",
       })
     ).statusCode,
-    403,
+    401,
   );
   assert.equal(
     (
@@ -150,6 +145,34 @@ test("identity proof, school match, cookie flags, CSRF and private files", async
   const login = await call("POST", "/auth/login", { accountProof: "alice" });
   assert.match(login.headers["set-cookie"], /HttpOnly; SameSite=Strict/);
   const source = await record(alice);
+  assert.equal("schoolId" in alice, false);
+  assert.equal("schoolId" in source, false);
+  assert.equal(
+    (
+      await call(
+        "PATCH",
+        `/records/${source.id}`,
+        { visibility: "school" },
+        alice.cookie,
+      )
+    ).statusCode,
+    422,
+  );
+  assert.equal(
+    (
+      await call(
+        "POST",
+        "/records",
+        {
+          uploadIds: source.uploadIds,
+          activityDate: source.activityDate,
+          visibility: "school",
+        },
+        alice.cookie,
+      )
+    ).statusCode,
+    422,
+  );
   assert.equal(
     (await call("GET", `/records/${source.id}`, undefined, bob.cookie))
       .statusCode,
@@ -214,7 +237,7 @@ test("upload verifies actual bytes, owner, size and repeated completion", async 
     422,
   );
 });
-test("record and artifact tags use one PATCH; omitted fields survive, [] clears, cross-school tags rejected", async (t) => {
+test("record and artifact tags use one PATCH; omitted fields survive, [] clears, cross-owner tags rejected", async (t) => {
   const { call, user, record } = await setup(t);
   const alice = await user("alice");
   const other = await user("elsewhere");
@@ -226,7 +249,7 @@ test("record and artifact tags use one PATCH; omitted fields survive, [] clears,
   ).json().tag;
   assert.equal(tag.id, tagAgain.id);
   const foreign = (
-    await call("POST", "/tags", { name: "다른학교" }, other.cookie)
+    await call("POST", "/tags", { name: "다른사람" }, other.cookie)
   ).json().tag;
   let r = await record(alice, { tagIds: [tag.id] });
   let result = await call(

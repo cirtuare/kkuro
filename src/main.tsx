@@ -1,5 +1,6 @@
 import React, {
   useEffect,
+  useRef,
   useState,
   type ReactNode,
   type FormEvent,
@@ -235,56 +236,94 @@ const dateLabel = (date: string) =>
 
 function Login({ onLogin }: { onLogin: (u: User) => void }) {
   const { data: config, error: configError } = useLoad<any>("/auth/config");
-  const [email, setEmail] = useState("");
-  const [nickname, setNickname] = useState("");
-  const [token, setToken] = useState("");
-  const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [client, setClient] = useState<SupabaseClient>();
+  const authClient = useRef<SupabaseClient | null>(null);
+  const callbackStarted = useRef(false);
   useEffect(() => {
-    if (config?.configured)
-      setClient(
-        createClient(config.supabaseUrl, config.supabaseKey, {
-          auth: { persistSession: false, autoRefreshToken: false },
-        }),
-      );
+    if (!config?.configured) return;
+    authClient.current ??= createClient(
+      config.supabaseUrl,
+      config.supabaseKey,
+      {
+        auth: {
+          flowType: "pkce",
+          persistSession: true,
+          storage: window.sessionStorage,
+          storageKey: "kkuro-oauth",
+          autoRefreshToken: false,
+          detectSessionInUrl: false,
+        },
+      },
+    );
+    setClient(authClient.current);
   }, [config]);
-  async function submit(e: FormEvent) {
-    e.preventDefault();
+  useEffect(() => {
+    if (
+      !client ||
+      location.pathname !== "/auth/callback" ||
+      callbackStarted.current
+    )
+      return;
+    callbackStarted.current = true;
+    const params = new URLSearchParams(location.search);
+    const code = params.get("code");
+    history.replaceState({}, "", "/auth/callback");
+    if (!code || params.has("error")) {
+      setError("Google 로그인을 완료하지 못했어요. 다시 시도해주세요.");
+      return;
+    }
+    setBusy(true);
+    void (async () => {
+      try {
+        const { data, error: authError } =
+          await client.auth.exchangeCodeForSession(code);
+        if (authError || !data.session)
+          throw Error(
+            "로그인 시간이 지났거나 연결이 끊겼어요. 다시 시도해주세요.",
+          );
+        const accountProof = data.session.access_token;
+        let result;
+        try {
+          result = await api("/auth/login", "POST", { accountProof });
+        } catch (err) {
+          if (!(err instanceof ApiError) || err.code !== "ACCOUNT_NOT_FOUND")
+            throw err;
+          const name = data.user?.user_metadata?.full_name;
+          result = await api("/auth/signup", "POST", {
+            accountProof,
+            nickname:
+              typeof name === "string"
+                ? name.trim().slice(0, 40) || "꾸로 친구"
+                : "꾸로 친구",
+          });
+        }
+        onLogin(result.user);
+      } catch (err) {
+        setError((err as Error).message);
+      } finally {
+        // The app keeps its own HttpOnly session; discard the temporary OAuth session.
+        await client.auth.signOut({ scope: "local" }).catch(() => undefined);
+        for (const key of Object.keys(sessionStorage))
+          if (key === "kkuro-oauth" || key.startsWith("kkuro-oauth-"))
+            sessionStorage.removeItem(key);
+        setBusy(false);
+      }
+    })();
+  }, [client, onLogin]);
+  async function googleLogin() {
+    if (!client) return;
     setBusy(true);
     setError("");
     try {
-      if (!client) throw Error("학교 인증 연결을 준비하고 있어요.");
-      if (!sent) {
-        const r = await client.auth.signInWithOtp({
-          email,
-          options: { shouldCreateUser: true },
-        });
-        if (r.error) throw r.error;
-        setSent(true);
-      } else {
-        const r = await client.auth.verifyOtp({ email, token, type: "email" });
-        if (r.error || !r.data.session)
-          throw r.error ?? Error("인증번호를 확인해주세요.");
-        const proof = r.data.session.access_token;
-        let result;
-        try {
-          result = await api("/auth/login", "POST", { accountProof: proof });
-        } catch (err) {
-          if (err instanceof ApiError && err.code === "ACCOUNT_NOT_FOUND")
-            result = await api("/auth/signup", "POST", {
-              accountProof: proof,
-              schoolProof: proof,
-              nickname,
-            });
-          else throw err;
-        }
-        onLogin(result.user);
-      }
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
+      const { error: authError } = await client.auth.signInWithOAuth({
+        provider: "google",
+        options: { redirectTo: location.origin + "/auth/callback" },
+      });
+      if (authError) throw authError;
+    } catch {
+      setError("Google 로그인에 연결하지 못했어요. 다시 시도해주세요.");
       setBusy(false);
     }
   }
@@ -330,53 +369,11 @@ function Login({ onLogin }: { onLogin: (u: User) => void }) {
       <section className="login-form">
         <img src="/kkuro.svg" className="small-mascot" alt="" />
         <h2>안녕, 기다리고 있었어.</h2>
-        <p>학교 이메일로 나의 기록을 시작해요.</p>
-        <form onSubmit={submit}>
-          <label>
-            이름
-            <input
-              value={nickname}
-              onChange={(e) => setNickname(e.target.value)}
-              required
-              maxLength={40}
-              placeholder="어떻게 불러줄까?"
-              autoComplete="nickname"
-            />
-          </label>
-          <label>
-            학교 이메일
-            <input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-              placeholder="name@school.ac.kr"
-              autoComplete="email"
-              disabled={sent}
-            />
-          </label>
-          {sent && (
-            <label>
-              이메일로 받은 인증번호
-              <input
-                value={token}
-                onChange={(e) => setToken(e.target.value)}
-                autoComplete="one-time-code"
-                inputMode="numeric"
-                required
-                placeholder="인증번호 입력"
-              />
-            </label>
-          )}
-          <ErrorBox message={error || configError} />
-          <Button type="submit" disabled={busy || !config?.configured}>
-            {busy
-              ? "잠시만 기다려주세요"
-              : sent
-                ? "꾸로 시작하기"
-                : "인증번호 받기"}
-          </Button>
-        </form>
+        <p>Google 계정으로 나의 기록을 시작해요.</p>
+        <ErrorBox message={error || configError} />
+        <Button onClick={googleLogin} disabled={busy || !client}>
+          {busy ? "잠시만 기다려주세요" : "Google로 시작하기"}
+        </Button>
         {config?.devAuth && (
           <div className="demo-entry">
             <p>먼저 꾸로를 둘러보고 싶다면</p>
@@ -388,7 +385,7 @@ function Login({ onLogin }: { onLogin: (u: User) => void }) {
         <p className="privacy-note">
           기록은 기본적으로 나에게만 보여요.
           <br />
-          공개 범위는 직접 선택할 수 있어요.
+          공유할 내용은 웹사이트에서 직접 골라요.
         </p>
       </section>
     </main>
@@ -404,14 +401,7 @@ function SourceCard({ source }: { source: Source }) {
         </span>
         <div>
           <strong>{source.author?.nickname ?? "나의 기록"}</strong>
-          <span>
-            {dateLabel(source.activityDate)} ·{" "}
-            {source.visibility === "private"
-              ? "나만 보기"
-              : source.visibility === "school"
-                ? "학교 공개"
-                : "함께한 사람"}
-          </span>
+          <span>{dateLabel(source.activityDate)} · 나만 보기</span>
         </div>
         <button
           className="icon-button"
@@ -470,7 +460,7 @@ function Feed() {
     items: Source[];
     nextCursor: string | null;
   }>("/feed");
-  const [scope, setScope] = useState("school");
+  const [scope, setScope] = useState("mine");
   const [extra, setExtra] = useState<Source[]>([]);
   const [cursor, setCursor] = useState<string | null | undefined>();
   const [moreError, setMoreError] = useState("");
@@ -501,10 +491,10 @@ function Feed() {
       <main className="page-content feed">
         <div className="segmented">
           <button
-            className={scope === "school" ? "active" : ""}
-            onClick={() => setScope("school")}
+            className={scope === "mine" ? "active" : ""}
+            onClick={() => setScope("mine")}
           >
-            학교 기록
+            나의 기록
           </button>
           <button
             className={scope === "tag" ? "active" : ""}
@@ -568,7 +558,6 @@ function SourceForm({
   const [activityDate, setDate] = useState(
     new Date().toLocaleDateString("en-CA"),
   );
-  const [visibility, setVisibility] = useState("private");
   const [tagIds, setTagIds] = useState<string[]>([]);
   const [tagName, setTagName] = useState("");
   const [files, setFiles] = useState<File[]>([]);
@@ -589,7 +578,6 @@ function SourceForm({
           setTitle(s.title ?? "");
           setLink(s.url ?? "");
           setDate(s.activityDate);
-          setVisibility(s.visibility);
           setTagIds(s.tagIds);
           setKeepUploads(s.uploadIds);
         })
@@ -633,7 +621,7 @@ function SourceForm({
         title,
         url: link,
         activityDate,
-        visibility,
+        visibility: "private",
         tagIds,
         uploadIds,
       };
@@ -813,18 +801,10 @@ function SourceForm({
                 required
               />
             </label>
-            <label>
-              공개 범위
-              <select
-                value={visibility}
-                onChange={(e) => setVisibility(e.target.value)}
-              >
-                <option value="private">나만 보기</option>
-                <option value="school">우리 학교</option>
-              </select>
-            </label>
           </div>
-          <p className="helper">태그와 이야기, 사진을 한 번에 저장해요.</p>
+          <p className="helper">
+            기록은 나에게만 보여요. 웹사이트에서 골라 링크로 공유할 수 있어요.
+          </p>
           <ErrorBox message={error} />
           <Button type="submit" disabled={busy || (!!sourceId && !source)}>
             {busy ? progress : "기록에 저장하기"}{" "}
@@ -2044,7 +2024,7 @@ function App() {
       </main>
     );
   if (user === undefined) return <Loading />;
-  if (!user)
+  if (!user || pathname === "/auth/callback")
     return (
       <Login
         onLogin={(u) => {

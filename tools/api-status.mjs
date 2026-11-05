@@ -13,7 +13,15 @@ const rows = spec["API 상세"]
   .slice(4)
   .map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k[0], v])));
 const implemented = rows.filter((r) => routes.has(`${r.D} ${normalize(r.E)}`));
-let md = `# API 구현 현황\n\n활성 계약 83개 중 ${implemented.length}개 경로가 초기 범위로 연결되어 있습니다. 경로가 있다는 뜻이며, 전체 기능 계약 완료를 의미하지 않습니다. 개인 흐름 밖의 처리와 미구현 세부항목은 [구현 현황](implementation.md)을 봅니다.\n\n명세 경로 앞에는 실제 서버에서 \`/api\`가 붙습니다. API-012·013은 통합했고 API-055는 초기 제외했습니다. 추가 전송/화면 조회 경로는 표 아래에 적습니다.\n\n| ID | 기능 | Method | 경로 | 상태 |\n|---|---|---|---|---|\n`;
+// Keep the reviewed contract changes above the generated route table.
+const intro = readFileSync("docs/api-status.md", "utf8").split(
+  "| ID | 기능 |",
+)[0];
+let md =
+  intro.replace(
+    /활성 계약 83개 중 \d+개 경로/,
+    `활성 계약 83개 중 ${implemented.length}개 경로`,
+  ) + "| ID | 기능 | Method | 경로 | 상태 |\n|---|---|---|---|---|\n";
 for (const r of rows) {
   const status =
     r.D === "—"
@@ -21,7 +29,7 @@ for (const r of rows) {
       : routes.has(`${r.D} ${normalize(r.E)}`)
         ? "초기 범위 연결"
         : "미구현";
-  md += `| ${r.A} | ${r.C.replaceAll("|", "/")} | ${r.D} | \`${r.E}\` | ${status} |\n`;
+  md += `| ${r.A} | ${(r.A === "API-003" ? "내 기록과 태그별 피드" : r.C).replaceAll("|", "/")} | ${r.D} | \`${r.E}\` | ${status} |\n`;
 }
 md += "\n## 추가 경로\n\n";
 for (const r of app.apiRoutes)

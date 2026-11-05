@@ -55,7 +55,6 @@ export type User = {
   id: string;
   nickname: string;
   bio: string;
-  schoolId: string;
 };
 export type Tag = { id: string; name: string };
 export type Source = {

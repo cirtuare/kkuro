@@ -23,11 +23,7 @@ export function domain(store) {
     if (d.ownerId !== user.id) fail(404, "NOT_FOUND", "자료를 찾을 수 없어요.");
     return d;
   };
-  const readable = (d, user) =>
-    !!d &&
-    !d.deletedAt &&
-    (d.ownerId === user.id ||
-      (d.visibility === "school" && d.schoolId === user.schoolId));
+  const readable = (d, user) => !!d && !d.deletedAt && d.ownerId === user.id;
   const read = (key, user, kind) => {
     const d = find(key, kind);
     if (!readable(d, user)) fail(404, "NOT_FOUND", "자료를 찾을 수 없어요.");
@@ -83,9 +79,9 @@ export function domain(store) {
   function tags(keys, user) {
     return ids(keys, "태그", 10).map((key) => {
       const t = db
-        .prepare("SELECT * FROM tags WHERE id=? AND schoolId=?")
-        .get(key, user.schoolId);
-      if (!t) fail(422, "INVALID_TAG", "같은 학교의 태그를 선택해주세요.");
+        .prepare("SELECT * FROM tags WHERE id=? AND ownerId=?")
+        .get(key, user.id);
+      if (!t) fail(422, "INVALID_TAG", "내가 만든 태그를 선택해주세요.");
       return key;
     });
   }
@@ -112,7 +108,7 @@ export function domain(store) {
     if (create || body.visibility !== undefined)
       patch.visibility = choice(
         body.visibility ?? "private",
-        ["private", "participants", "school"],
+        ["private"],
         "공개 범위",
       );
     if (create || body.uploadIds !== undefined)

@@ -31,7 +31,6 @@ const randomToken = () => randomBytes(32).toString("base64url");
 const maxUpload = 10 * 1024 * 1024;
 const publicUser = (u) => ({
   id: u.id,
-  schoolId: u.schoolId,
   nickname: u.nickname,
   bio: u.bio,
   createdAt: u.createdAt,
@@ -59,18 +58,12 @@ export async function createApp(options = {}) {
       "SUPABASE_ANON_KEY must be a public anon/publishable key, never a secret/service-role key.",
     );
   }
-  const schoolDomains =
-    options.schoolDomains ?? JSON.parse(process.env.SCHOOL_DOMAINS ?? "{}");
   if (
     production &&
-    (devAuth ||
-      !supabaseUrl ||
-      !supabaseKey ||
-      !Object.keys(schoolDomains).length ||
-      !origin.startsWith("https://"))
+    (devAuth || !supabaseUrl || !supabaseKey || !origin.startsWith("https://"))
   )
     throw Error(
-      "Production requires HTTPS APP_ORIGIN, Supabase Auth, SCHOOL_DOMAINS and ALLOW_DEV_AUTH=false.",
+      "Production requires HTTPS APP_ORIGIN, Supabase Auth and ALLOW_DEV_AUTH=false.",
     );
   const dataDir = resolve(options.dataDir ?? process.env.DATA_DIR ?? "data");
   mkdirSync(join(dataDir, "uploads"), { recursive: true });
@@ -100,17 +93,18 @@ export async function createApp(options = {}) {
   async function proof(token) {
     if (options.verifyProof) return options.verifyProof(token);
     if (!supabase)
-      fail(503, "AUTH_NOT_CONFIGURED", "학교 인증 연결을 준비하고 있어요.");
+      fail(503, "AUTH_NOT_CONFIGURED", "로그인 연결을 준비하고 있어요.");
     const { data, error } = await supabase.auth.getUser(
       string(token, "계정 증명", 12000, 1),
     );
-    if (error || !data.user?.email_confirmed_at)
-      fail(401, "INVALID_PROOF", "이메일 인증을 다시 진행해주세요.");
-    const domain = data.user.email?.split("@").at(-1)?.toLowerCase();
-    const schoolId = schoolDomains[domain];
-    if (!schoolId)
-      fail(403, "SCHOOL_NOT_ALLOWED", "등록된 학교 이메일로 인증해주세요.");
-    return { subject: data.user.id, schoolId };
+    if (
+      error ||
+      !data.user?.id ||
+      data.user.is_anonymous ||
+      !data.user.email_confirmed_at
+    )
+      fail(401, "INVALID_PROOF", "로그인을 다시 진행해주세요.");
+    return { subject: data.user.id };
   }
   app.addHook("onRequest", async (req, reply) => {
     reply
@@ -187,18 +181,17 @@ export async function createApp(options = {}) {
     );
     return { user: publicUser(user) };
   }
-  function addUser(subject, schoolId, nickname) {
+  function addUser(subject, nickname) {
     const user = {
       id: id(),
       subject,
-      schoolId,
       nickname,
       bio: "",
       createdAt: now(),
     };
     db.prepare(
-      "INSERT INTO users(id,subject,schoolId,nickname,createdAt) VALUES(?,?,?,?,?)",
-    ).run(user.id, subject, schoolId, nickname, user.createdAt);
+      "INSERT INTO users(id,subject,nickname,createdAt) VALUES(?,?,?,?)",
+    ).run(user.id, subject, nickname, user.createdAt);
     return user;
   }
   api(
@@ -209,7 +202,6 @@ export async function createApp(options = {}) {
       configured: !!supabase,
       supabaseUrl: supabaseUrl ?? null,
       supabaseKey: supabaseKey ?? null,
-      schoolDomains: Object.keys(schoolDomains),
     }),
     true,
   );
@@ -218,23 +210,12 @@ export async function createApp(options = {}) {
     "/auth/signup",
     async (req, reply) => {
       const account = await proof(req.body.accountProof);
-      const school = await proof(req.body.schoolProof);
-      if (
-        account.subject !== school.subject ||
-        account.schoolId !== school.schoolId
-      )
-        fail(
-          403,
-          "INVALID_SCHOOL_PROOF",
-          "학교와 계정 증명이 일치하지 않아요.",
-        );
       if (
         db.prepare("SELECT id FROM users WHERE subject=?").get(account.subject)
       )
         fail(409, "ACCOUNT_EXISTS", "이미 가입한 계정이에요. 로그인해주세요.");
       const user = addUser(
         account.subject,
-        school.schoolId,
         string(req.body.nickname, "이름", 40, 1),
       );
       reply.code(201);
@@ -248,8 +229,8 @@ export async function createApp(options = {}) {
     async (req, reply) => {
       const account = await proof(req.body.accountProof);
       const user = db
-        .prepare("SELECT * FROM users WHERE subject=? AND schoolId=?")
-        .get(account.subject, account.schoolId);
+        .prepare("SELECT * FROM users WHERE subject=?")
+        .get(account.subject);
       if (!user) fail(404, "ACCOUNT_NOT_FOUND", "가입을 완료해주세요.");
       return session(user, reply);
     },
@@ -264,7 +245,7 @@ export async function createApp(options = {}) {
           .prepare("SELECT * FROM users WHERE subject=?")
           .get("local-demo");
         if (!user) {
-          user = addUser("local-demo", "demo-school", "수민");
+          user = addUser("local-demo", "수민");
           const photo = resolve("public/demo/interview.png");
           if (existsSync(photo))
             store.transaction(() => {
@@ -280,7 +261,7 @@ export async function createApp(options = {}) {
               const tag = { id: id(), name: "물길프로젝트" };
               db.prepare("INSERT INTO tags VALUES(?,?,?,?)").run(
                 tag.id,
-                user.schoolId,
+                user.id,
                 tag.name,
                 tag.name,
               );
@@ -332,8 +313,8 @@ export async function createApp(options = {}) {
   });
   api("GET", "/tags", (req) => ({
     items: db
-      .prepare("SELECT id,name FROM tags WHERE schoolId=? ORDER BY name")
-      .all(req.user.schoolId),
+      .prepare("SELECT id,name FROM tags WHERE ownerId=? ORDER BY name")
+      .all(req.user.id),
   }));
   api("POST", "/tags", (req, reply) => {
     const name = string(req.body.name, "태그", 40, 1)
@@ -342,15 +323,15 @@ export async function createApp(options = {}) {
     if (!name) fail(422, "INVALID_TAG", "태그 이름을 입력해주세요.");
     const normalized = name.toLocaleLowerCase("ko").replace(/\s+/g, " ");
     db.prepare(
-      "INSERT INTO tags VALUES(?,?,?,?) ON CONFLICT(schoolId,normalizedName) DO NOTHING",
-    ).run(id(), req.user.schoolId, name, normalized);
+      "INSERT INTO tags VALUES(?,?,?,?) ON CONFLICT(ownerId,normalizedName) DO NOTHING",
+    ).run(id(), req.user.id, name, normalized);
     reply.code(201);
     return {
       tag: db
         .prepare(
-          "SELECT id,name FROM tags WHERE schoolId=? AND normalizedName=?",
+          "SELECT id,name FROM tags WHERE ownerId=? AND normalizedName=?",
         )
-        .get(req.user.schoolId, normalized),
+        .get(req.user.id, normalized),
     };
   });
   api("POST", "/uploads", (req, reply) => {
@@ -503,7 +484,7 @@ export async function createApp(options = {}) {
       reply.code(204);
     });
   }
-  // shortcut: list filtering is in memory for this first pilot; move permission-aware pagination to SQL before a large school rollout.
+  // shortcut: list filtering is in memory for this first pilot; move permission-aware pagination to SQL before a large rollout.
   api("GET", "/feed", (req) =>
     sourceList(store.list("record"), req.user, req.query),
   );
