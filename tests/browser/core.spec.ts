@@ -141,6 +141,9 @@ test("photo → reflection → saved website → revocable public share, desktop
   await expect(page.getByText("저장된 버전 1")).toBeVisible();
   await page.reload();
   await expect(page.getByText(/나는 함께 질문지를 읽으며/)).toBeVisible();
+  const saved = page.waitForResponse((r) => r.url().includes("/me/site/theme"));
+  await page.getByRole("button", { name: "밤바다" }).click();
+  await saved;
   await page
     .getByRole("button", { name: "공유 미리보기", exact: true })
     .click();
@@ -157,6 +160,13 @@ test("photo → reflection → saved website → revocable public share, desktop
     publicPage.getByRole("heading", { name: "수민의 이야기." }),
   ).toBeVisible();
   await expect(publicPage.locator(".evidence-card img")).toBeVisible();
+  await expect(publicPage.locator(".public-hero.cover-light")).toHaveCSS(
+    "background-image",
+    /cover-04\.webp/,
+  );
+  await publicPage.screenshot({
+    path: "/private/tmp/claude-501/-Users-sumin-dev-courses-reverse/013d8a4e-1df2-4211-8b1f-2b3c06ee8edd/scratchpad/cover-public.png",
+  });
   await publicPage.screenshot({
     path: "design/screenshots/public-site.png",
     fullPage: true,

@@ -392,11 +392,23 @@ test("sharing binds preview, current sources, files and revocation; old snapshot
     { color: "#112233", stickers: [{ e: "abc", x: 1, y: 1 }] },
     { color: "#112233", stickers: [{ e: "✨✨", x: 1, y: 1 }] },
     { color: "#112233", stickers: [{ e: "✨", x: 101, y: 1 }] },
+    { color: "#112233", stickers: [], cover: "99" },
   ])
     assert.equal(
       (await call("PUT", "/me/site/theme", bad, alice.cookie)).statusCode,
       422,
     );
+  assert.equal(
+    (
+      await call(
+        "PUT",
+        "/me/site/theme",
+        { color: "#1F7F68", stickers: [], cover: "03" },
+        alice.cookie,
+      )
+    ).json().theme.cover,
+    "03",
+  );
   assert.equal(
     (
       await call(

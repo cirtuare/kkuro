@@ -246,7 +246,11 @@ export function LetterPage({
         ) : (
           <>
             <article className="growth-letter">
-              <img className="letter-mascot" src="/kkuro.svg" alt="" />
+              <img
+                className="letter-mascot"
+                src="/design/kkuro-pose-d.svg"
+                alt=""
+              />
               <p className="letter-to">To. {nickname}</p>
               {blocks.map((b, index) => (
                 <section className="letter-block" key={b.id}>

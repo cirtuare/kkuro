@@ -87,7 +87,18 @@ export function usePaged<T = any>(path: string) {
   return { data, error: error || moreError, reload, more, busy };
 }
 export type Sticker = { e: string; x: number; y: number };
-export type Theme = { color: string; stickers: Sticker[] };
+export type Theme = { color: string; stickers: Sticker[]; cover?: string };
+// 표지 프리셋: public/design/cover-NN.webp. dark=true면 제목을 짙은 남색으로 (대비 4.5:1 확인된 값)
+export const COVERS = [
+  { id: "01", name: "새벽 파랑", dark: false },
+  { id: "02", name: "구름 하늘", dark: true },
+  { id: "03", name: "파랑 점무늬", dark: false },
+  { id: "04", name: "밤바다", dark: false },
+  { id: "05", name: "노을", dark: true },
+  { id: "06", name: "버터 줄무늬", dark: true },
+  { id: "07", name: "숲 초록", dark: false },
+  { id: "08", name: "모눈 종이", dark: true },
+];
 export const DEFAULT_THEME: Theme = { color: "#2b52a3", stickers: [] };
 const rgb = (h: string) =>
   [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
@@ -360,7 +371,7 @@ export function Empty({
 }) {
   return (
     <div className="empty">
-      <img src="/kkuro.svg" alt="" />
+      <img src="/design/kkuro-pose-e.svg" alt="" />
       <h2>{title}</h2>
       <p>{children}</p>
       {action}

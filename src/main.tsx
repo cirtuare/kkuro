@@ -26,6 +26,7 @@ import {
   Segmented,
   DEFAULT_THEME,
   themeStyle,
+  COVERS,
   type Theme,
   Button,
   ErrorBox,
@@ -187,13 +188,13 @@ function Login({ onLogin }: { onLogin: (u: User | null) => void }) {
           </p>
         </div>
         <img
-          src="/kkuro.svg"
+          src="/design/kkuro-pose-a.svg"
           className="login-mascot"
           alt="기록을 함께 돌아보는 친구 꾸로"
         />
       </section>
       <section className="login-form">
-        <img src="/kkuro.svg" className="small-mascot" alt="" />
+        <img src="/design/kkuro-pose-a.svg" className="small-mascot" alt="" />
         <h2>안녕, 기다리고 있었어.</h2>
         <p>카카오 계정으로 나의 기록을 시작해요.</p>
         <ErrorBox message={error || configError} />
@@ -1036,7 +1037,7 @@ function Messages({ user, recordId }: { user: User; recordId?: string }) {
       </Header>
       <main className="page-content messages">
         <div className="buddy">
-          <img src="/kkuro.svg" alt="" />
+          <img src="/design/kkuro-pose-a.svg" alt="" />
           <span>
             <strong>나의 기록 친구 꾸로</strong>
             <small>거꾸로캠퍼스 캐릭터 · AI와 나누는 개인 대화</small>
@@ -1044,7 +1045,7 @@ function Messages({ user, recordId }: { user: User; recordId?: string }) {
         </div>
         {messages && !messages.items.length && (
           <div className="chat-intro">
-            <img src="/kkuro.svg" alt="" />
+            <img src="/design/kkuro-pose-a.svg" alt="" />
             <h2>네가 지나온 순간이 궁금해.</h2>
             <p>정답은 없어. 떠오르는 이야기부터 시작하자.</p>
           </div>
@@ -1461,6 +1462,7 @@ function Cover({
   onChange?: (t: Theme) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
+  const preset = COVERS.find((c) => c.id === theme.cover);
   const [items, setItems] = useState(theme.stickers);
   const [sel, setSel] = useState<number>();
   const moved = useRef(false);
@@ -1474,7 +1476,15 @@ function Cover({
     };
   };
   return (
-    <div className="public-hero cover" ref={box}>
+    <div
+      className={`public-hero cover ${preset ? (preset.dark ? "cover-dark" : "cover-light") : ""}`}
+      style={
+        preset
+          ? { backgroundImage: `url(/design/cover-${preset.id}.webp)` }
+          : undefined
+      }
+      ref={box}
+    >
       <h1>
         {name}의<br />
         이야기.
@@ -1604,6 +1614,32 @@ function Site({ user }: { user: User }) {
                 >
                   <Icon name="plus" size={18} /> 이모지
                 </button>
+                <div
+                  className="cover-presets"
+                  role="group"
+                  aria-label="표지 이미지 고르기"
+                >
+                  <button
+                    className={`cover-preset none ${theme.cover ? "" : "on"}`}
+                    aria-pressed={!theme.cover}
+                    onClick={() => decorate({ ...theme, cover: undefined })}
+                  >
+                    색만
+                  </button>
+                  {COVERS.map((c) => (
+                    <button
+                      key={c.id}
+                      className={`cover-preset ${theme.cover === c.id ? "on" : ""}`}
+                      aria-label={c.name}
+                      aria-pressed={theme.cover === c.id}
+                      title={c.name}
+                      style={{
+                        backgroundImage: `url(/design/cover-${c.id}.webp)`,
+                      }}
+                      onClick={() => decorate({ ...theme, cover: c.id })}
+                    />
+                  ))}
+                </div>
                 {picking && (
                   <input
                     className="emoji-input"
@@ -2258,7 +2294,7 @@ function Editor({ draftId }: { draftId: string }) {
               )}
             </main>
             <aside className="editor-guide">
-              <img src="/kkuro.svg" alt="" />
+              <img src="/design/kkuro-pose-a.svg" alt="" />
               <h2>조금씩, 나답게.</h2>
               <p>
                 어떤 일을 했는지보다
@@ -2782,7 +2818,7 @@ function App() {
         <button className="wordmark" onClick={() => go("/")}>
           꾸로<span>KKURO</span>
         </button>
-        <img src="/kkuro.svg" alt="" />
+        <img src="/design/kkuro-pose-a.svg" alt="" />
       </aside>
       <div className="screen">{screen}</div>
       <nav aria-label="주요 메뉴" className="main-nav">

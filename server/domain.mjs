@@ -488,7 +488,7 @@ export function domain(store) {
     return row ? JSON.parse(row.body) : DEFAULT_THEME;
   }
   function setTheme(userId, body) {
-    const { color, stickers } = body ?? {};
+    const { color, stickers, cover } = body ?? {};
     const pct = (n) => typeof n === "number" && n >= 0 && n <= 100;
     if (typeof color !== "string" || !/^#[0-9a-f]{6}$/i.test(color))
       fail(422, "INVALID_THEME", "색을 다시 골라주세요.");
@@ -505,7 +505,11 @@ export function domain(store) {
       )
     )
       fail(422, "INVALID_THEME", "스티커는 12개까지 표지 안에 놓을 수 있어요.");
+    // cover = preset id of /design/cover-NN.webp; omitted when none
+    if (cover != null && !/^0[1-8]$/.test(cover))
+      fail(422, "INVALID_THEME", "표지 이미지를 다시 골라주세요.");
     const theme = {
+      ...(cover ? { cover } : {}),
       color: color.toLowerCase(),
       stickers: stickers.map((x) => ({
         e: x.e,
