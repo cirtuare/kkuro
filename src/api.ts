@@ -7,9 +7,30 @@ export class ApiError extends Error {
     super(message);
   }
 }
+// AI 동의 창을 띄우는 함수 (AiConsentHost가 등록). 서버가 동의를 요구하면 한 번 묻고 다시 시도한다.
+let askAi: (() => Promise<boolean>) | undefined;
+export const setAiAsker = (f?: () => Promise<boolean>) => {
+  askAi = f;
+};
 export async function api<T = any>(
   path: string,
   method = "GET",
+  body?: unknown,
+): Promise<T> {
+  try {
+    return await call<T>(path, method, body);
+  } catch (e) {
+    if (!(e instanceof ApiError) || e.code !== "AI_CONSENT_REQUIRED" || !askAi)
+      throw e;
+    if (!(await askAi()))
+      throw new ApiError(e.code, "AI 없이 직접 작성할 수 있어요.", e.status);
+    await call("/me/preferences", "PATCH", { aiConsent: true });
+    return call<T>(path, method, body);
+  }
+}
+async function call<T>(
+  path: string,
+  method: string,
   body?: unknown,
 ): Promise<T> {
   const response = await fetch("/api" + path, {

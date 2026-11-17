@@ -319,13 +319,13 @@ export function SourceExtras({
               }
             >
               <option value="private">나만 보기</option>
-              <option value="participants">수락한 참여자</option>
+              <option value="participants">함께한 친구</option>
             </select>
           </label>
           <p className="helper">
             {source.visibility === "private"
               ? "지금은 나만 볼 수 있어요."
-              : "내가 초대해서 수락한 참여자도 볼 수 있어요."}
+              : "내가 초대해서 수락한 친구도 볼 수 있어요."}
           </p>
         </section>
       )}
@@ -333,7 +333,7 @@ export function SourceExtras({
         <section className="access-box">
           <h2>함께한 친구 초대</h2>
           <p className="helper">
-            친구가 수락하면 공개 범위가 '수락한 참여자'일 때 이 기록을 보고
+            친구가 수락하면 공개 범위가 '함께한 친구'일 때 이 기록을 보고
             댓글·반응을 남길 수 있어요. 기록을 고치거나 지우는 건 나만 할 수
             있어요.
           </p>
@@ -478,26 +478,24 @@ export function SourceExtras({
         )}
         {owner && (
           <div className="stack-form">
-            <h2>외부 공유 권한</h2>
+            <h2>친구의 웹사이트 공유</h2>
             <p className="helper">
-              참여자가 이 자료를 본인 웹사이트에서 외부에 공유할 수 있는지도
-              직접 정해요.
+              함께한 친구가 이 자료를 자기 웹사이트에 담아 링크로 공유해도
+              되는지 정해요.
             </p>
             <label>
-              참여자의 외부 공유
+              친구의 웹사이트 공유
               <select
                 value={external?.mode ?? "owner_only"}
                 onChange={(e) =>
                   setExternal({ ...external, mode: e.target.value })
                 }
               >
-                <option value="owner_only">나만 사용</option>
+                <option value="owner_only">나만 공유할 수 있어요</option>
                 <option value="accepted_participants">
-                  수락한 참여자 모두 허용
+                  함께한 친구 모두 허용
                 </option>
-                <option value="selected_participants">
-                  선택한 참여자만 허용
-                </option>
+                <option value="selected_participants">고른 친구만 허용</option>
               </select>
             </label>
             {external?.mode === "selected_participants" && (
@@ -534,11 +532,11 @@ export function SourceExtras({
                         allowedUserIds: allowed,
                       },
                     ),
-                  "외부 공유 권한을 저장했어요.",
+                  "웹사이트 공유 설정을 저장했어요.",
                 )
               }
             >
-              외부 공유 권한 저장
+              웹사이트 공유 설정 저장
             </Button>
           </div>
         )}

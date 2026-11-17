@@ -117,8 +117,10 @@ test("photo → reflection → saved website → revocable public share, desktop
     /질문을 바꾸며 배운 것들/,
   );
   await expect(page).toHaveURL(/\/site\/edit\//);
-  await page.getByRole("button", { name: "초안에 반영", exact: true }).click();
-  await expect(page.getByText(/초안에 반영했어요/)).toBeVisible();
+  await page
+    .getByRole("button", { name: "내용 적용하기", exact: true })
+    .click();
+  await expect(page.getByText(/내용을 적용했어요/)).toBeVisible();
   await page.screenshot({
     path: "design/screenshots/editor-desktop.png",
     fullPage: true,

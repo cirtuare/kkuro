@@ -356,6 +356,24 @@ export function domain(store) {
       })
     );
   }
+  const altQuestionTexts = [
+    "이 활동에서 가장 뿌듯했던 순간은 언제였어?",
+    "함께한 사람에게서 배운 점이 있다면 뭐야?",
+    "활동하면서 가장 어려웠던 점은 뭐였어?",
+    "이 활동으로 새롭게 알게 된 건 뭐야?",
+    "다음에는 어떤 걸 시도해보고 싶어?",
+  ];
+  // 현재 질문만 다른 질문으로 교체 (이미 답한 질문은 건드리지 않음)
+  function swapQuestion(session, user, text) {
+    const q = question(session, user);
+    const questions = [...(session.questions ?? questionTexts)];
+    questions[session.questionIndex] = text;
+    store.save(q, { text }, { bump: false });
+    return {
+      session: store.save(session, { questions }, { bump: false }),
+      question: { ...q, text },
+    };
+  }
   function startReflection(user, body, generated) {
     return store.transaction(() => {
       const prompt = body.promptId ? own(body.promptId, user, "prompt") : null;
@@ -725,6 +743,8 @@ export function domain(store) {
     sourceInput,
     sourceView,
     startReflection,
+    swapQuestion,
+    altQuestionTexts,
     answer,
     question,
     site,

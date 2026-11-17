@@ -36,6 +36,7 @@ import {
   LabeledIcon,
   sourceTitle,
   dateLabel,
+  AiConsentHost,
 } from "./ui";
 import { SourceExtras, Inbox, HumanChat, Invitations } from "./community";
 import {
@@ -263,7 +264,7 @@ function SourceCard({ source }: { source: Source }) {
         <span>
           {dateLabel(source.activityDate)}
           {source.visibility === "participants"
-            ? " · 참여자와 함께 보기"
+            ? " · 함께한 친구와 보기"
             : " · 나만 보기"}
         </span>
       </div>
@@ -700,8 +701,7 @@ function SourceForm({
                   </Button>
                 )}
                 <p className="helper">
-                  연결한 기록의 수락 참여자가 참여자 공개 결과물을 함께 볼 수
-                  있어요.
+                  연결한 기록에 함께한 친구가 이 결과물도 함께 볼 수 있어요.
                 </p>
               </fieldset>
             )}
@@ -714,13 +714,13 @@ function SourceForm({
               onChange={setVisibility}
               options={[
                 { value: "private", label: "나만 보기" },
-                { value: "participants", label: "수락한 참여자" },
+                { value: "participants", label: "함께한 친구" },
               ]}
             />
             <p className="helper" role="status">
               {visibility === "private"
                 ? "나만 볼 수 있어요. 웹사이트에서 골라 링크로 공유할 때만 다른 사람이 볼 수 있어요."
-                : "내가 초대해서 수락한 참여자도 볼 수 있어요. 그 밖의 사람에게는 보이지 않아요."}
+                : "내가 초대해서 수락한 친구도 볼 수 있어요. 그 밖의 사람에게는 보이지 않아요."}
             </p>
           </div>
           {kind === "artifact" && link && (
@@ -1000,6 +1000,18 @@ function Messages({ user, recordId }: { user: User; recordId?: string }) {
       setBusy(false);
     }
   }
+  async function reroll() {
+    setBusy(true);
+    setActionError("");
+    try {
+      await api(`/reflection-sessions/${active.id}/reroll`, "POST", {});
+      await refresh();
+    } catch (e) {
+      setActionError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
   async function finish() {
     setBusy(true);
     try {
@@ -1211,6 +1223,13 @@ function Messages({ user, recordId }: { user: User; recordId?: string }) {
                 </button>
                 <button
                   className="text-button"
+                  onClick={reroll}
+                  disabled={busy}
+                >
+                  다른 질문 받기
+                </button>
+                <button
+                  className="text-button"
                   aria-label="오늘은 여기까지 할래"
                   onClick={finish}
                   disabled={busy}
@@ -1396,7 +1415,7 @@ function SiteSections({
                       className="text-button"
                       onClick={() => go(`/evidence/${source.evidenceId}`)}
                     >
-                      원본 자료 열기
+                      원래 기록 열기
                     </button>
                   )}
                   {source.kind === "reflection_answer" && <p>{source.text}</p>}
@@ -1673,6 +1692,13 @@ function Site({ user }: { user: User }) {
   );
 }
 
+// 자료 고르기의 기간 칩: 오늘 기준 7일 / 이번 달 1일부터 (로컬 날짜)
+const periodStart = (p: string) => {
+  const d = new Date();
+  if (p === "week") d.setDate(d.getDate() - 6);
+  else d.setDate(1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
 function Editor({ draftId }: { draftId: string }) {
   const { data, error, setData } = useLoad<{ draft: Draft }>(
     `/site-drafts/${draftId}`,
@@ -1682,9 +1708,10 @@ function Editor({ draftId }: { draftId: string }) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [sourceOrder, setSourceOrder] = useState("desc");
   const [sourceTag, setSourceTag] = useState("");
+  const [sourcePeriod, setSourcePeriod] = useState("");
   const { data: pickerTags } = useLoad<{ items: Tag[] }>("/tags?limit=100");
   const materials = usePaged<Source>(
-    `/me/materials?q=${encodeURIComponent(sourceQuery)}&kinds=${sourceKind}&order=${sourceOrder}&sortBy=activityDate${sourceTag ? "&tagIds=" + encodeURIComponent(sourceTag) : ""}`,
+    `/me/materials?q=${encodeURIComponent(sourceQuery)}&kinds=${sourceKind}&order=${sourceOrder}&sortBy=activityDate${sourceTag ? "&tagIds=" + encodeURIComponent(sourceTag) : ""}${sourcePeriod ? "&from=" + periodStart(sourcePeriod) : ""}`,
   );
   const [selected, setSelected] = useState<string>();
   const [text, setText] = useState("");
@@ -1718,7 +1745,7 @@ function Editor({ draftId }: { draftId: string }) {
     const navigate = (e: Event) => {
       if (
         dirty &&
-        !window.confirm("아직 초안에 반영하지 않은 내용이 있어요. 나갈까요?")
+        !window.confirm("아직 적용하지 않은 내용이 있어요. 나갈까요?")
       )
         e.preventDefault();
     };
@@ -1732,7 +1759,7 @@ function Editor({ draftId }: { draftId: string }) {
     if (
       dirty &&
       !window.confirm(
-        "아직 초안에 반영하지 않은 내용이 있어요. 바꾸지 않고 다른 섹션을 열까요?",
+        "아직 적용하지 않은 내용이 있어요. 바꾸지 않고 다른 문단을 열까요?",
       )
     )
       return;
@@ -1769,7 +1796,7 @@ function Editor({ draftId }: { draftId: string }) {
     try {
       await saveSection();
       setMessage(
-        "초안에 반영했어요. 다음 단계에서 미리보기로 저장 전 모습을 확인해요.",
+        "내용을 적용했어요. 다음 단계에서 미리보기로 저장 전 모습을 확인해요.",
       );
       setPreview(undefined);
     } catch (e) {
@@ -1927,6 +1954,22 @@ function Editor({ draftId }: { draftId: string }) {
                     ))}
                   </div>
                 )}
+                <div className="chips wrap" role="group" aria-label="기간">
+                  {[
+                    ["", "전체 기간"],
+                    ["week", "최근 7일"],
+                    ["month", "이번 달"],
+                  ].map(([v, label]) => (
+                    <button
+                      key={v}
+                      className={`chip ${sourcePeriod === v ? "active" : ""}`}
+                      aria-pressed={sourcePeriod === v}
+                      onClick={() => setSourcePeriod(v)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
                 {pickerOpen && (
                   <div className="picker-advanced">
                     <h3>순서</h3>
@@ -1963,10 +2006,26 @@ function Editor({ draftId }: { draftId: string }) {
                         change();
                       }}
                     >
-                      이 연결 빼기
+                      이 자료 빼기
                     </button>
                   </div>
                 ))}
+              {sources.length > 1 && (
+                <button
+                  className="text-button"
+                  onClick={() => {
+                    setEvidenceIds((x) => [
+                      ...new Set([...x, ...sources.map((s) => s.evidenceId)]),
+                    ]);
+                    change();
+                  }}
+                >
+                  보이는 자료 {sources.length}개 모두 담기
+                  {materials.data?.nextCursor
+                    ? " (더 보기 후 다시 누르면 추가)"
+                    : ""}
+                </button>
+              )}
               {sources.length ? (
                 <div className="source-list">
                   {sources.map((s) => (
@@ -2025,7 +2084,7 @@ function Editor({ draftId }: { draftId: string }) {
                 ))}
                 <button onClick={() => select()} disabled={busy}>
                   <Icon name="plus" size={16} />
-                  섹션 추가
+                  문단 추가
                 </button>
               </div>
               <div className="editor-paper">
@@ -2111,26 +2170,26 @@ function Editor({ draftId }: { draftId: string }) {
                           }
                         }}
                       >
-                        섹션 {label}
+                        문단 {label}
                       </button>
                     ))}
                   <Button onClick={update} disabled={busy}>
-                    초안에 반영
+                    내용 적용하기
                   </Button>
                   <Button secondary onClick={showPreview} disabled={busy}>
                     다음 단계: 미리보기 확인
                   </Button>
                   {draft.sections.some((s) => s.id === selected) && (
                     <Button secondary onClick={remove} disabled={busy}>
-                      섹션 빼기
+                      문단 빼기
                     </Button>
                   )}
                 </div>
               </div>
               <p className="helper">
                 {dirty
-                  ? "아직 초안에 반영하지 않은 내용이 있어요."
-                  : message || "글을 쓰고 자료를 골라 초안에 반영해주세요."}
+                  ? "아직 적용하지 않은 내용이 있어요."
+                  : message || "글을 쓰고 자료를 골라 적용해주세요."}
               </p>
               <AssistantPanel
                 draftId={draftId}
@@ -2154,7 +2213,7 @@ function Editor({ draftId }: { draftId: string }) {
                 }}
               />
               <div className="live-preview">
-                <span className="eyebrow">현재 섹션 미리보기</span>
+                <span className="eyebrow">현재 문단 미리보기</span>
                 <SiteSections sections={[previewSection]} />
               </div>
               {preview && (
@@ -2177,7 +2236,7 @@ function Editor({ draftId }: { draftId: string }) {
                     "unavailable",
                   ) && (
                     <p className="error">
-                      사용할 수 없는 자료를 섹션에서 빼주세요.
+                      사용할 수 없는 자료를 문단에서 빼주세요.
                     </p>
                   )}
                   <Button
@@ -2322,7 +2381,7 @@ function Share() {
         </div>
         {!!selected.length && (
           <div className="share-materials">
-            <h2>함께 보여줄 원본 자료</h2>
+            <h2>함께 보여줄 자료</h2>
             <p className="helper">
               자료를 빼면 사진과 원본 카드가 숨겨져요. 글은 원본의 사용 권한이
               유지될 때만 공개돼요.
@@ -2369,10 +2428,10 @@ function Share() {
               <ul>
                 <li>
                   공개: 선택한 이야기 {preview.publicSections.length}개와 함께
-                  보이게 한 원본 자료
+                  보이게 한 자료
                 </li>
                 <li>
-                  비공개: 선택하지 않은 이야기와 숨긴 원본 자료 {hiddenCount}개
+                  비공개: 선택하지 않은 이야기와 숨긴 자료 {hiddenCount}개
                 </li>
                 {preview.excludedItems.length > 0 && (
                   <li>
@@ -2383,7 +2442,7 @@ function Share() {
                 {privateShown > 0 && (
                   <li>
                     '나만 보기'로 저장한 기록 {privateShown}개도 이 링크로
-                    공개돼요. 원치 않으면 위에서 원본 자료를 빼주세요.
+                    공개돼요. 원치 않으면 위에서 자료를 빼주세요.
                   </li>
                 )}
                 <li>링크는 만든 뒤에도 언제든 공유 종료할 수 있어요.</li>
@@ -2754,5 +2813,6 @@ function App() {
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <App />
+    <AiConsentHost />
   </React.StrictMode>,
 );

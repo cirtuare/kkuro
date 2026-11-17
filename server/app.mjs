@@ -575,9 +575,14 @@ export async function createApp(options = {}) {
     const order = choice(q.order ?? "desc", ["asc", "desc"], "정렬 순서");
     if (q.origin !== undefined)
       choice(q.origin, ["authored", "collaborated"], "기록 유형");
+    if (q.visibility !== undefined)
+      choice(q.visibility, ["private", "participants"], "공개 범위");
     const filtered = items.filter(
       (r) =>
         d.readable(r, user) &&
+        (!q.visibility ||
+          (r.visibility === "participants") ===
+            (q.visibility === "participants")) &&
         (!personal || d.member(r, user) || r.ownerId === user.id) &&
         (!q.origin ||
           (q.origin === "authored"
@@ -794,6 +799,33 @@ export async function createApp(options = {}) {
       d.own(req.params.id, req.user, "reflection_session"),
     );
     return result;
+  });
+  api("POST", "/reflection-sessions/:id/reroll", async (req) => {
+    const s = d.own(req.params.id, req.user, "reflection_session");
+    const current = d.question(s, req.user);
+    if (!current) fail(409, "QUESTION_CHANGED", "진행 중인 질문이 없어요.");
+    const taken = s.questions ?? [];
+    const other = (list) => {
+      const left = list.filter((t) => t !== current.text && !taken.includes(t));
+      return left[Math.floor(Math.random() * left.length)];
+    };
+    let text;
+    if (s.questionSource === "ai" && ai.enabled && s.recordId) {
+      const record = d.read(s.recordId, req.user, "record");
+      // ponytail: 다른 질문 받기는 횟수 제한 없음(요청). 하루 100회는 비용 폭주 방지용 안전선
+      text = await withAiBudget(
+        store,
+        req.user,
+        async () => other(await ai.questions(record)),
+        { scope: "reroll", limit: 100 },
+      );
+    } else text = other(d.altQuestionTexts);
+    if (!text) fail(409, "NO_OTHER_QUESTION", "다른 질문을 찾지 못했어요.");
+    return d.swapQuestion(
+      d.own(s.id, req.user, "reflection_session"),
+      req.user,
+      text,
+    );
   });
   api("PATCH", "/reflection-sessions/:id", (req) =>
     store.transaction(() => {

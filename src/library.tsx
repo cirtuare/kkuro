@@ -65,7 +65,7 @@ function Tile({ s }: { s: Source }) {
         <span className="tile-text">{sourceTitle(s)}</span>
       )}
       <span className="tile-badge">
-        {s.visibility === "participants" ? "참여자 공개" : "나만 보기"}
+        {s.visibility === "participants" ? "함께한 친구" : "나만 보기"}
       </span>
     </button>
   );
@@ -78,6 +78,7 @@ export function Archive() {
     [from, setFrom] = useState(""),
     [to, setTo] = useState(""),
     [origin, setOrigin] = useState(""),
+    [visibility, setVisibility] = useState(""),
     [sort, setSort] = useState("activityDate"),
     [order, setOrder] = useState("desc"),
     [open, setOpen] = useState(false),
@@ -88,7 +89,7 @@ export function Archive() {
     return () => clearTimeout(timer);
   }, [query]);
   const active =
-    [tag, origin, from, to].filter(Boolean).length +
+    [tag, origin, visibility, from, to].filter(Boolean).length +
     (sort !== "activityDate" || order !== "desc" ? 1 : 0);
   const params = new URLSearchParams({ q: term, sortBy: sort, order });
   for (const [key, value] of Object.entries({
@@ -97,6 +98,7 @@ export function Archive() {
     from,
     to,
     origin,
+    visibility,
   }))
     if (value) params.set(key, value);
   const { data, error, more, busy } = usePaged<Source>("/search?" + params);
@@ -170,6 +172,7 @@ export function Archive() {
                 onClick={() => {
                   setTag("");
                   setOrigin("");
+                  setVisibility("");
                   setFrom("");
                   setTo("");
                   setSort("activityDate");
@@ -196,6 +199,16 @@ export function Archive() {
                 ["", "전체"],
                 ["authored", "내가 작성"],
                 ["collaborated", "함께한 기록"],
+              ]}
+            />
+            <Choice
+              title="공개 범위"
+              value={visibility}
+              onChange={setVisibility}
+              options={[
+                ["", "전체"],
+                ["private", "나만 보기"],
+                ["participants", "함께한 친구"],
               ]}
             />
             <div className="filter-group">

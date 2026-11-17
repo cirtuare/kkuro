@@ -112,6 +112,18 @@ export function Preferences() {
             <label className="check-label">
               <input
                 type="checkbox"
+                checked={!!form.aiConsent}
+                onChange={(e) => field("aiConsent", e.target.checked)}
+              />
+              AI로 질문·편지 만들기 허용
+            </label>
+            <p className="helper">
+              켜면 고른 기록의 글과 활동일, 꾸로와 나눈 대화 글이 외부 AI
+              서비스로 가요(사진·파일은 제외). 끄면 직접 쓰는 기능만 써요.
+            </p>
+            <label className="check-label">
+              <input
+                type="checkbox"
                 checked={!!form.pausedUntil}
                 onChange={(e) =>
                   field(

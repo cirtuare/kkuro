@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState, type ReactNode } from "react";
-import { api, type Source } from "./api";
+import { api, setAiAsker, type Source } from "./api";
 export function go(path: string) {
   if (!window.dispatchEvent(new Event("before-navigate", { cancelable: true })))
     return;
@@ -272,6 +272,48 @@ export function Sheet({
         {children}
       </div>
     </div>
+  );
+}
+export function AiConsentHost() {
+  const [answer, setAnswer] = useState<((v: boolean) => void) | null>(null);
+  useEffect(() => {
+    setAiAsker(() => new Promise<boolean>((r) => setAnswer(() => r)));
+    return () => setAiAsker();
+  }, []);
+  if (!answer) return null;
+  const done = (v: boolean) => {
+    answer(v);
+    setAnswer(null);
+  };
+  return (
+    <Sheet onClose={() => done(false)}>
+      <div className="ai-consent">
+        <strong>AI로 질문과 편지를 만들까요?</strong>
+        <ul>
+          <li>
+            <b>무엇이 가나요</b> 고른 기록의 글·제목·활동일과 꾸로와 나눈 대화
+            글만 가요. 사진과 파일은 가지 않아요.
+          </li>
+          <li>
+            <b>누가 보나요</b> 답을 만드는 외부 AI 서비스로만 가요. 다른
+            사용자에게는 보이지 않아요.
+          </li>
+          <li>
+            <b>보관은요</b> AI 서비스에는 저장·학습에 쓰지 않도록 요청해요.
+            꾸로는 AI에 보낸 글을 따로 저장하지 않고, 만들어진 질문·편지만 내
+            계정에 남아요.
+          </li>
+        </ul>
+        <p className="helper">
+          동의는 설정의 '질문과 알림'에서 언제든 바꿀 수 있어요. 동의하지 않아도
+          직접 쓰는 기능은 그대로 써요.
+        </p>
+        <Button onClick={() => done(true)}>동의하고 계속하기</Button>
+        <Button secondary onClick={() => done(false)}>
+          AI 없이 직접 할래요
+        </Button>
+      </div>
+    </Sheet>
   );
 }
 export function Button({

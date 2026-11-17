@@ -204,6 +204,46 @@ test("record and artifact tags use one PATCH; omitted fields survive, [] clears,
     422,
   );
 });
+test("reroll swaps only the current question, has no cap, and rejects non-owners and old ids", async (t) => {
+  const { call, user, record } = await setup(t);
+  const alice = await user("alice"),
+    bob = await user("bob");
+  const r = await record(alice);
+  const start = (
+    await call("POST", "/reflection-sessions", { recordId: r.id }, alice.cookie)
+  ).json();
+  const url = `/reflection-sessions/${start.session.id}/reroll`;
+  assert.equal((await call("POST", url, {}, bob.cookie)).statusCode, 404);
+  let last = start.question;
+  for (let i = 0; i < 8; i++) {
+    const res = await call("POST", url, {}, alice.cookie);
+    assert.equal(res.statusCode, 200, res.body);
+    const q = res.json().question;
+    assert.equal(q.id, last.id);
+    assert.notEqual(q.text, last.text);
+    last = q;
+  }
+  // 이전 질문 id로 보낸 답변은 막히지 않고, 같은 id의 새 질문에 답한다
+  const answered = await call(
+    "POST",
+    `/reflection-sessions/${start.session.id}/answers`,
+    { questionId: last.id, clientMessageId: randomUUID(), text: "답" },
+    alice.cookie,
+  );
+  assert.equal(answered.statusCode, 201, answered.body);
+  const next = answered.json().nextQuestion;
+  const res = await call("POST", url, {}, alice.cookie);
+  assert.equal(res.json().question.id, next.id);
+  assert.equal(res.json().session.questions[0], last.text); // 답한 질문은 그대로
+  // 끝난 회고는 다른 질문을 받을 수 없다
+  await call(
+    "PATCH",
+    `/reflection-sessions/${start.session.id}`,
+    { action: "finish" },
+    alice.cookie,
+  );
+  assert.equal((await call("POST", url, {}, alice.cookie)).statusCode, 409);
+});
 test("reflection resend is idempotent, changed payload conflicts, answer and DM update together", async (t) => {
   const { call, user, record } = await setup(t);
   const alice = await user("alice");
@@ -709,4 +749,122 @@ test("materials can be narrowed to one project tag for the website picker", asyn
   assert.ok(all.includes(tagged.id) && all.includes(other.id));
   assert.deepEqual(await ids(`?tagIds=${tag.id}`), [tagged.id]);
   assert.deepEqual(await ids(`?tagIds=${randomUUID()}`), []);
+});
+test("AI reroll asks the model again with the record, beyond the daily start budget, and never duplicates another question of the session", async (t) => {
+  let n = 0;
+  const { call, user, record } = await setup(t, {
+    ai: {
+      enabled: true,
+      model: "test/model",
+      // 첫 호출은 시작용, 이후엔 매번 새 질문 3개 (첫 질문은 직전과 같게 섞어 중복 필터 확인)
+      questions: async () =>
+        n++ === 0 ? ["a1", "a2", "a3"] : [`a1`, `n${n}-x`, `n${n}-y`],
+    },
+  });
+  const alice = await user("alice");
+  const source = await record(alice);
+  const start = (
+    await call(
+      "POST",
+      "/reflection-sessions",
+      { recordId: source.id, mode: "ai" },
+      alice.cookie,
+    )
+  ).json();
+  const url = `/reflection-sessions/${start.session.id}/reroll`;
+  let last = start.question.text;
+  for (let i = 0; i < 7; i++) {
+    const res = await call("POST", url, {}, alice.cookie);
+    assert.equal(res.statusCode, 200, res.body);
+    const text = res.json().question.text;
+    assert.ok(!["a2", "a3"].includes(text), text); // 뒤 질문 자리와 겹치지 않음
+    assert.notEqual(text, last);
+    last = text;
+  }
+});
+test("search filters by visibility and rejects unknown values", async (t) => {
+  const { call, user, record } = await setup(t);
+  const alice = await user("alice");
+  const open = await record(alice),
+    closed = await record(alice);
+  const patched = await call(
+    "PATCH",
+    `/records/${open.id}`,
+    { visibility: "participants", version: open.version },
+    alice.cookie,
+  );
+  assert.equal(patched.statusCode, 200, patched.body);
+  const ids = async (v) =>
+    (
+      await call(
+        "GET",
+        `/search?kinds=record&visibility=${v}`,
+        undefined,
+        alice.cookie,
+      )
+    )
+      .json()
+      .items.map((s) => s.id);
+  assert.deepEqual(await ids("participants"), [open.id]);
+  assert.deepEqual(await ids("private"), [closed.id]);
+  assert.equal(
+    (await call("GET", "/search?visibility=all", undefined, alice.cookie))
+      .statusCode,
+    422,
+  );
+});
+test("AI paths need explicit consent that can be revoked; manual paths never do", async (t) => {
+  let calls = 0;
+  const { call, user, record } = await setup(t, {
+    noConsent: true,
+    ai: {
+      enabled: true,
+      model: "test/model",
+      questions: async () => (calls++, ["q1", "q2", "q3"]),
+    },
+  });
+  const alice = await user("alice");
+  const source = await record(alice);
+  const ai = () =>
+    call(
+      "POST",
+      "/reflection-sessions",
+      { recordId: source.id, mode: "ai" },
+      alice.cookie,
+    );
+  // 기본값은 미동의: AI는 막히고 모델은 호출되지 않는다
+  assert.equal(
+    (await call("GET", "/me/preferences", undefined, alice.cookie)).json()
+      .preferences.aiConsent,
+    false,
+  );
+  const blocked = await ai();
+  assert.equal(blocked.statusCode, 403);
+  assert.equal(blocked.json().error.code, "AI_CONSENT_REQUIRED");
+  assert.equal(calls, 0);
+  // 직접 회고는 동의 없이 가능
+  assert.equal(
+    (
+      await call(
+        "POST",
+        "/reflection-sessions",
+        { recordId: source.id },
+        alice.cookie,
+      )
+    ).statusCode,
+    201,
+  );
+  // 동의 후 가능, 철회하면 다시 막힘
+  await call("PATCH", "/me/preferences", { aiConsent: true }, alice.cookie);
+  assert.equal((await ai()).statusCode, 201);
+  assert.equal(calls, 1);
+  await call("PATCH", "/me/preferences", { aiConsent: false }, alice.cookie);
+  assert.equal((await ai()).statusCode, 403);
+  assert.equal(calls, 1);
+  // 잘못된 값은 거부
+  assert.equal(
+    (await call("PATCH", "/me/preferences", { aiConsent: "yes" }, alice.cookie))
+      .statusCode,
+    422,
+  );
 });

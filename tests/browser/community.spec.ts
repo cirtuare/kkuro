@@ -145,6 +145,10 @@ test("growth letter, AI editor, saved draft recovery and notification preference
   await page.getByLabel("종료일").fill("2026-11-30");
   await page.getByRole("radio", { name: "AI와 성장 돌아보기" }).click();
   await page.getByRole("button", { name: "이 기간의 편지 만들기" }).click();
+  // 처음 AI를 쓰면 한 번 동의를 받는다 (무엇이/누가/보관 3줄)
+  await expect(page.getByText("무엇이 가나요")).toBeVisible();
+  await expect(page.getByText("보관은요")).toBeVisible();
+  await page.getByRole("button", { name: "동의하고 계속하기" }).click();
   await expect(
     page.getByText(
       "질문을 고른 네 선택이 기록에 남아 있어. 다음의 시도도 기다릴게.",

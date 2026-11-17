@@ -9,7 +9,7 @@ import {
   uuid,
   page,
 } from "./validation.mjs";
-import { withAiBudget } from "./ai-budget.mjs";
+import { withAiBudget, requireAiConsent } from "./ai-budget.mjs";
 
 const defaults = {
   weeklyEnabled: false,
@@ -21,6 +21,7 @@ const defaults = {
   quietEnd: "08:00",
   pausedUntil: null,
   dmNotificationEnabled: true,
+  aiConsent: false,
 };
 const clock = (value) => {
   if (typeof value !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(value))
@@ -365,6 +366,7 @@ export function activity({
       ["ai", "summary"],
       "편지 방식",
     );
+    if (mode === "ai") requireAiConsent(store, user);
     if (mode === "ai" && !ai.enabled)
       fail(
         503,
@@ -448,6 +450,7 @@ export function activity({
           "DRAFT_CONFLICT",
           "초안이 바뀌었어요. 새 내용을 확인해주세요.",
         );
+      requireAiConsent(store, user);
       if (!ai.enabled)
         fail(
           503,
@@ -713,6 +716,7 @@ export function activity({
         "weeklyEnabled",
         "recordPromptEnabled",
         "dmNotificationEnabled",
+        "aiConsent",
       ])
         if (req.body[key] !== undefined)
           patch[key] = choice(req.body[key], [true, false], key);

@@ -93,7 +93,11 @@ export async function setup(t, options = {}) {
       nickname: name,
     });
     assert.equal(r.statusCode, 201, r.body);
-    return { cookie: r.headers["set-cookie"].split(";")[0], ...r.json().user };
+    const cookie = r.headers["set-cookie"].split(";")[0];
+    // AI 테스트용 사용자는 동의한 상태로 시작 (동의 관문 자체는 전용 테스트가 확인)
+    if (options.ai?.enabled && !options.noConsent)
+      await call("PATCH", "/me/preferences", { aiConsent: true }, cookie);
+    return { cookie, ...r.json().user };
   }
   async function photo(u, bytes = png, mime = "image/png") {
     const r = await call(

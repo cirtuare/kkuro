@@ -2996,3 +2996,19 @@ strong {
 .source-extras > * {
   min-width: 0;
 }
+
+.ai-consent {
+  display: grid;
+  gap: 12px;
+}
+.ai-consent ul {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding-left: 18px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.ai-consent b {
+  display: block;
+}

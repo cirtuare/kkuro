@@ -542,7 +542,7 @@ export function AssistantPanel({
               checked={onlySection}
               onChange={(e) => setOnlySection(e.target.checked)}
             />
-            지금 선택한 섹션만 수정
+            지금 선택한 문단만 수정
           </label>
         )}
         <ErrorBox message={error} />
