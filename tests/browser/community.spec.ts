@@ -65,7 +65,9 @@ test("two people accept a shared record, comment, react, exchange DM, report and
   await alice.goto(`/records/${record.id}`);
   await alice.getByLabel("함께한 사람 찾기").fill(bobHandle);
   await alice.getByRole("button", { name: "검색", exact: true }).click();
-  await alice.getByRole("button", { name: /browser-bob.*참여 요청 보내기/ }).click();
+  await alice
+    .getByRole("button", { name: /browser-bob.*참여 요청 보내기/ })
+    .click();
   await expect(
     alice.getByText("browser-bob님에게 참여 요청을 보냈어요."),
   ).toBeVisible();

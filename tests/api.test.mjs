@@ -692,3 +692,21 @@ test("AI outages consume an attempt, create no partial session, and keep manual 
     201,
   );
 });
+
+test("materials can be narrowed to one project tag for the website picker", async (t) => {
+  const { call, user, record } = await setup(t);
+  const alice = await user("alice");
+  const tag = (
+    await call("POST", "/tags", { name: "동아리" }, alice.cookie)
+  ).json().tag;
+  const tagged = await record(alice, { tagIds: [tag.id] });
+  const other = await record(alice, {});
+  const ids = async (query) =>
+    (await call("GET", `/me/materials${query}`, undefined, alice.cookie))
+      .json()
+      .items.map((s) => s.id);
+  const all = await ids("");
+  assert.ok(all.includes(tagged.id) && all.includes(other.id));
+  assert.deepEqual(await ids(`?tagIds=${tag.id}`), [tagged.id]);
+  assert.deepEqual(await ids(`?tagIds=${randomUUID()}`), []);
+});

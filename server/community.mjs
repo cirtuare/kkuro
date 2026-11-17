@@ -266,7 +266,7 @@ export function community(store, d, ai) {
       return page(found, req.query);
     });
     // 초대 한 건: 이미 대기·수락 중이면 그대로 돌려준다
-    function invite(source, key, user, notify = true) {
+    function invite(source, key, user, notified) {
       const previous = store.get(`collab:${source.id}:${key}`);
       if (previous && ["pending", "accepted"].includes(previous.status))
         return previous;
@@ -284,7 +284,8 @@ export function community(store, d, ai) {
           leftAt: null,
         },
       );
-      if (notify)
+      if (!notified?.has(key)) {
+        notified?.add(key);
         jobs.notify({
           eventId: `${c.id}:${c.updatedAt}`,
           actorId: user.id,
@@ -293,6 +294,7 @@ export function community(store, d, ai) {
           targetType: "record",
           targetId: source.id,
         });
+      }
       return c;
     }
     api("POST", "/records/:id/collaborations", (req, reply) =>
@@ -312,25 +314,27 @@ export function community(store, d, ai) {
     // 같은 프로젝트 태그가 달린 내 기록 모두에 한 번에 초대 (알림은 사람당 한 번)
     api("POST", "/tags/:id/collaborations", (req, reply) =>
       store.transaction(() => {
-        const tag = db
-          .prepare("SELECT id,name FROM tags WHERE id=? AND ownerId=?")
-          .get(req.params.id, req.user.id);
-        if (!tag) fail(404, "NOT_FOUND", "프로젝트 태그를 찾을 수 없어요.");
         const targets = ids(req.body.userIds, "함께한 사람", 20);
         if (!targets.length)
           fail(422, "INVALID_INPUT", "함께한 사람을 선택해주세요.");
         for (const key of targets) userExists(key, req.user);
+        // 태그는 다른 사람 것이어도 괜찮다: 내 기록에 달린 경우만 대상이 된다
+        const tag = db
+          .prepare("SELECT id,name FROM tags WHERE id=?")
+          .get(req.params.id);
         const records = store
           .list("record")
           .filter(
             (r) =>
               r.ownerId === req.user.id &&
               !r.deletedAt &&
-              (r.tagIds ?? []).includes(tag.id),
+              (r.tagIds ?? []).includes(req.params.id),
           );
-        records.forEach((r, i) =>
-          targets.forEach((key) => invite(r, key, req.user, i === 0)),
-        );
+        if (!tag || !records.length)
+          fail(404, "NOT_FOUND", "이 프로젝트 태그가 달린 내 기록이 없어요.");
+        const notified = new Set();
+        for (const r of records)
+          for (const key of targets) invite(r, key, req.user, notified);
         reply.code(201);
         return { tag, records: records.length };
       }),
@@ -343,10 +347,13 @@ export function community(store, d, ai) {
         .sort((a, b) =>
           (b.requestedAt ?? "").localeCompare(a.requestedAt ?? ""),
         )) {
+        if (store.get(c.recordId)?.deletedAt) continue;
+        // 내가 받은 초대는 수락한 적 있을 때만 (거절·대기 중인 초대자는 제외)
         const other =
           c.inviterId === req.user.id
             ? c.userId
-            : c.userId === req.user.id
+            : c.userId === req.user.id &&
+                ["accepted", "left"].includes(c.status)
               ? c.inviterId
               : null;
         if (

@@ -535,66 +535,111 @@ test("signup without nickname gets a random nickname and @id; users are found on
   assert.equal((await find(alice.handle)).length, 0, "cannot find yourself");
 });
 
-test("community: one tag invite reaches every tagged record and past collaborators can be found again", async (t) => {
-  const { call, user, record } = await setup(t);
+test("community: tag-wide invite covers only my live tagged records, notifies once, and recent collaborators respect accept, decline, block and deletion", async (t) => {
+  const { app, call, user, record } = await setup(t);
   const alice = await user("alice"),
     bob = await user("bob"),
-    outsider = await user("elsewhere");
+    carol = await user("elsewhere");
   const tag = (
     await call("POST", "/tags", { name: "동아리" }, alice.cookie)
   ).json().tag;
   const first = await record(alice, { tagIds: [tag.id] }),
     second = await record(alice, { tagIds: [tag.id] }),
+    gone = await record(alice, { tagIds: [tag.id] }),
     untagged = await record(alice, {});
-  assert.deepEqual(
-    (await call("GET", "/me/collaborators", undefined, alice.cookie)).json()
-      .items,
-    [],
-  );
-  const bulk = await call(
+  await call("DELETE", `/records/${gone.id}`, undefined, alice.cookie);
+  const bulk = (userIds, who = alice, id = tag.id) =>
+    call("POST", `/tags/${id}/collaborations`, { userIds }, who.cookie);
+  const collaborators = async (who) =>
+    (await call("GET", "/me/collaborators", undefined, who.cookie))
+      .json()
+      .items.map((u) => u.id);
+  // the worker runtime has no in-process store to inspect, so notification counts are only checked locally
+  const notices = (who) =>
+    !app
+      ? null
+      : app.store
+          .list("notification")
+          .filter(
+            (n) => n.ownerId === who.id && n.eventId.startsWith("collab:"),
+          );
+  const mine = async (who) =>
+    (await call("GET", "/me/collaborations", undefined, who.cookie))
+      .json()
+      .items.map((c) => c.recordId)
+      .sort();
+
+  assert.deepEqual(await collaborators(alice), []);
+
+  // first record already invited by hand: bulk still invites the rest and notifies about them
+  await call(
     "POST",
-    `/tags/${tag.id}/collaborations`,
+    `/records/${first.id}/collaborations`,
     { userIds: [bob.id] },
     alice.cookie,
   );
-  assert.equal(bulk.statusCode, 201, bulk.body);
-  assert.equal(bulk.json().records, 2);
-  const pending = (
-    await call("GET", "/me/collaborations", undefined, bob.cookie)
-  ).json().items;
-  assert.deepEqual(
-    pending.map((c) => c.recordId).sort(),
-    [first.id, second.id].sort(),
-  );
-  assert.ok(!pending.some((c) => c.recordId === untagged.id));
+  if (app) assert.equal(notices(bob).length, 1);
+  const done = await bulk([bob.id]);
+  assert.equal(done.statusCode, 201, done.body);
+  assert.equal(done.json().records, 2);
+  assert.deepEqual(await mine(bob), [first.id, second.id].sort());
+  if (app) assert.equal(notices(bob).length, 2);
+  // repeating changes nothing and sends nothing
+  assert.equal((await bulk([bob.id])).statusCode, 201);
+  if (app) assert.equal(notices(bob).length, 2);
+  assert.equal((await mine(bob)).length, 2);
+  assert.ok(!(await mine(bob)).includes(untagged.id));
+  assert.ok(!(await mine(bob)).includes(gone.id));
+
+  // contract edges
+  assert.equal((await bulk([])).statusCode, 422);
+  assert.equal((await bulk([alice.id])).statusCode, 404);
+  assert.equal((await bulk([randomUUID()])).statusCode, 404);
+  assert.equal((await bulk([bob.id], alice, randomUUID())).statusCode, 404);
   assert.equal(
-    (
-      await call(
-        "POST",
-        `/tags/${tag.id}/collaborations`,
-        { userIds: [bob.id] },
-        outsider.cookie,
-      )
-    ).statusCode,
-    404,
+    (await bulk(Array.from({ length: 21 }, () => randomUUID()))).statusCode,
+    422,
   );
-  const mine = (
-    await call("GET", "/me/collaborators", undefined, alice.cookie)
-  ).json().items;
+  // someone with no record carrying the tag cannot use it, and learns nothing about it
+  assert.equal((await bulk([bob.id], carol)).statusCode, 404);
+  assert.equal((await mine(carol)).length, 0);
+
+  // invitees see the inviter only after accepting; the inviter sees invitees at once
+  assert.deepEqual(await collaborators(alice), [bob.id]);
+  assert.deepEqual(await collaborators(bob), []);
+  await call(
+    "PATCH",
+    `/records/${first.id}/collaborations/me`,
+    { action: "accept" },
+    bob.cookie,
+  );
+  assert.deepEqual(await collaborators(bob), [alice.id]);
+
+  // a decliner is not shown the inviter, but the inviter still sees them
+  assert.equal((await bulk([carol.id])).statusCode, 201);
+  await call(
+    "PATCH",
+    `/records/${first.id}/collaborations/me`,
+    { action: "decline" },
+    carol.cookie,
+  );
   assert.deepEqual(
-    mine.map((u) => u.id),
-    [bob.id],
+    (await collaborators(alice)).sort(),
+    [bob.id, carol.id].sort(),
   );
-  const theirs = (
-    await call("GET", "/me/collaborators", undefined, bob.cookie)
-  ).json().items;
-  assert.deepEqual(
-    theirs.map((u) => u.id),
-    [alice.id],
-  );
-  assert.deepEqual(
-    (await call("GET", "/me/collaborators", undefined, outsider.cookie)).json()
-      .items,
-    [],
-  );
+  assert.deepEqual(await collaborators(carol), []);
+
+  // blocking hides the person in both directions and blocked people cannot be invited
+  await call("PUT", `/blocks/${bob.id}`, {}, alice.cookie);
+  assert.deepEqual(await collaborators(alice), [carol.id]);
+  assert.deepEqual(await collaborators(bob), []);
+  assert.equal((await bulk([bob.id])).statusCode, 404);
+  await call("DELETE", `/blocks/${bob.id}`, undefined, alice.cookie);
+
+  // when every shared record is deleted nobody is suggested any more
+  await call("DELETE", `/records/${first.id}`, undefined, alice.cookie);
+  await call("DELETE", `/records/${second.id}`, undefined, alice.cookie);
+  assert.deepEqual(await collaborators(alice), []);
+  assert.deepEqual(await collaborators(bob), []);
+  assert.equal((await bulk([bob.id])).statusCode, 404);
 });

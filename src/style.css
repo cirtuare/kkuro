@@ -2989,3 +2989,10 @@ strong {
   margin: 0;
   padding-left: 18px;
 }
+/* 가로로 넘기는 반응 줄이 있어도 상세 화면이 320px 폭을 넘지 않게 한다 */
+.source-extras {
+  grid-template-columns: minmax(0, 1fr);
+}
+.source-extras > * {
+  min-width: 0;
+}

@@ -22,16 +22,21 @@ export function UserSearch({
   onSelect,
   label = "함께한 사람 찾기",
   action = "선택",
+  exclude = [],
 }: {
   onSelect: (u: any) => Promise<void>;
   label?: string;
   action?: string;
+  exclude?: string[];
 }) {
   const [query, setQuery] = useState(""),
     [search, setSearch] = useState("");
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   const recent = useLoad<{ items: any[] }>("/me/collaborators");
+  const recentPeople = (recent.data?.items ?? []).filter(
+    (u) => !exclude.includes(u.id),
+  );
   async function choose(u: any) {
     setBusy(true);
     setError("");
@@ -73,10 +78,10 @@ export function UserSearch({
         친구의 @아이디를 입력해요. 아이디는 친구의 마이페이지에서 볼 수 있어요.
       </p>
       <ErrorBox message={error} />
-      {!search && !!recent.data?.items.length && (
+      {!search && !!recentPeople.length && (
         <div className="person-results">
           <p className="helper">전에 함께한 친구</p>
-          {recent.data.items.map((u) => (
+          {recentPeople.map((u) => (
             <PersonRow
               key={u.id}
               u={u}
@@ -249,7 +254,10 @@ export function SourceExtras({
   );
   const [external, setExternal] = useState<any>();
   const [allowed, setAllowed] = useState<string[]>([]);
-  const [scope, setScope] = useState("");
+  const [pickedScope, setScope] = useState("");
+  const scope = source.tags?.some((t) => t.id === pickedScope)
+    ? pickedScope
+    : "";
   useEffect(() => {
     setEvidenceIds(details.contribution?.evidenceIds ?? []);
     setRole(details.contribution?.role ?? "");
@@ -353,6 +361,7 @@ export function SourceExtras({
           )}
           <UserSearch
             action="참여 요청 보내기"
+            exclude={details.participants?.map((p: any) => p.id)}
             onSelect={async (u) => {
               const hint =
                 source.visibility === "private"

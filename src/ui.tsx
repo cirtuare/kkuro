@@ -325,8 +325,8 @@ export function Empty({
     </div>
   );
 }
-// 웹사이트 만들기: 글 쓰기 → 미리보기 → 저장 → 공유 링크 (UT U5)
-export const SITE_STEPS = ["글 쓰기", "미리보기", "저장", "공유 링크"];
+// 웹사이트 만들기: 글 쓰기 → 미리보기 후 저장 → 공유 링크 (UT U5)
+export const SITE_STEPS = ["글 쓰기", "미리보기 후 저장", "공유 링크"];
 export function Steps({ current }: { current: number }) {
   return (
     <ol className="steps" aria-label="웹사이트 만들기 단계">

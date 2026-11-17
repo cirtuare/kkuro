@@ -344,6 +344,11 @@ function Feed() {
             label="알림"
             onClick={() => go("/notifications")}
           />
+          <LabeledIcon
+            icon="mail"
+            label="성장 편지"
+            onClick={() => go("/letters")}
+          />
           <LabeledIcon icon="send" label="쪽지" onClick={() => go("/inbox")} />
         </div>
       </Header>
@@ -985,6 +990,9 @@ function Messages({ user, recordId }: { user: User; recordId?: string }) {
         action: "skip_question",
         questionId: active.question.id,
       });
+      // 쓰다 만 답변이 다음 질문으로 넘어가지 않게 비운다
+      setText("");
+      setKey(crypto.randomUUID());
       await refresh();
     } catch (e) {
       setActionError((e as Error).message);
@@ -1673,8 +1681,10 @@ function Editor({ draftId }: { draftId: string }) {
   const [sourceKind, setSourceKind] = useState("");
   const [pickerOpen, setPickerOpen] = useState(false);
   const [sourceOrder, setSourceOrder] = useState("desc");
+  const [sourceTag, setSourceTag] = useState("");
+  const { data: pickerTags } = useLoad<{ items: Tag[] }>("/tags?limit=100");
   const materials = usePaged<Source>(
-    `/me/materials?q=${encodeURIComponent(sourceQuery)}&kinds=${sourceKind}&order=${sourceOrder}&sortBy=activityDate`,
+    `/me/materials?q=${encodeURIComponent(sourceQuery)}&kinds=${sourceKind}&order=${sourceOrder}&sortBy=activityDate${sourceTag ? "&tagIds=" + encodeURIComponent(sourceTag) : ""}`,
   );
   const [selected, setSelected] = useState<string>();
   const [text, setText] = useState("");
@@ -1895,6 +1905,28 @@ function Editor({ draftId }: { draftId: string }) {
                     </button>
                   ))}
                 </div>
+                {!!pickerTags?.items.length && (
+                  <div
+                    className="chips wrap"
+                    role="group"
+                    aria-label="프로젝트 태그"
+                  >
+                    {[
+                      { id: "", name: "모든 프로젝트" },
+                      ...pickerTags.items,
+                    ].map((t) => (
+                      <button
+                        key={t.id}
+                        className={`chip ${sourceTag === t.id ? "active" : ""}`}
+                        aria-pressed={sourceTag === t.id}
+                        onClick={() => setSourceTag(t.id)}
+                      >
+                        {t.id ? "#" : ""}
+                        {t.name}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 {pickerOpen && (
                   <div className="picker-advanced">
                     <h3>순서</h3>
@@ -2015,7 +2047,7 @@ function Editor({ draftId }: { draftId: string }) {
                     placeholder="그때 나는 어떤 일을 했고, 무엇을 배웠을까?"
                   />
                 </label>
-                <fieldset className="layout-choice">
+                <fieldset className="layout-choice" role="radiogroup">
                   <legend>글과 자료 배치</legend>
                   {[
                     ["stack", "위아래로 차곡차곡"],
@@ -2204,6 +2236,26 @@ function Share() {
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState("");
   const [copied, setCopied] = useState(false);
+  // 지금 선택한 이야기에 속한 자료 중 숨긴 것만 센다 (이야기를 해제하면 남은 값은 무시)
+  const shownKeys = new Set<string>(
+    (data?.renderedSections ?? [])
+      .filter((s: Section) => selected.includes(s.id))
+      .flatMap((s: Section) => (s.sources ?? []).map((x) => x.evidenceId)),
+  );
+  const hiddenCount = hiddenMaterials.filter((k) => shownKeys.has(k)).length;
+  // 내가 '나만 보기'로 둔 기록이라도 웹사이트에 담으면 링크로 공개되므로 개수를 알려준다
+  const privateShown = [
+    ...new Map<string, Source>(
+      (data?.renderedSections ?? [])
+        .filter((s: Section) => selected.includes(s.id))
+        .flatMap((s: Section) =>
+          (s.sources ?? []).map((x) => [x.evidenceId, x] as [string, Source]),
+        ),
+    ).values(),
+  ].filter(
+    (x) =>
+      x.visibility === "private" && !hiddenMaterials.includes(x.evidenceId),
+  ).length;
   async function check() {
     setBusy(true);
     try {
@@ -2238,7 +2290,7 @@ function Share() {
   return (
     <>
       <Header title="공유 미리보기" back="/site" />
-      <Steps current={3} />
+      <Steps current={2} />
       <main className="page-content">
         <p className="page-intro">
           보여주고 싶은 이야기만 골라줘.
@@ -2320,13 +2372,18 @@ function Share() {
                   보이게 한 원본 자료
                 </li>
                 <li>
-                  비공개: 선택하지 않은 이야기와 숨긴 원본 자료{" "}
-                  {hiddenMaterials.length}개
+                  비공개: 선택하지 않은 이야기와 숨긴 원본 자료 {hiddenCount}개
                 </li>
                 {preview.excludedItems.length > 0 && (
                   <li>
                     제외: 바뀌었거나 사용할 수 없는 원본이 연결된 문단{" "}
                     {preview.excludedItems.length}개
+                  </li>
+                )}
+                {privateShown > 0 && (
+                  <li>
+                    '나만 보기'로 저장한 기록 {privateShown}개도 이 링크로
+                    공개돼요. 원치 않으면 위에서 원본 자료를 빼주세요.
                   </li>
                 )}
                 <li>링크는 만든 뒤에도 언제든 공유 종료할 수 있어요.</li>

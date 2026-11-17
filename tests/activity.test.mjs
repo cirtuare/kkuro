@@ -620,3 +620,97 @@ test("removing a source deletes unused files but preserves files attached to ano
       .some((j) => j.task === "cleanup" && j.status === "ready"),
   );
 });
+
+test("letter blocks and evidence carry the question an answer responded to, and drop it when the answer is gone", async (t) => {
+  const { app, call, user, record } = await setup(t);
+  const alice = await user("alice"),
+    bob = await user("bob");
+  const r = await record(alice, { caption: "회의 사진" });
+  const start = ok(
+    await call(
+      "POST",
+      "/reflection-sessions",
+      { recordId: r.id },
+      alice.cookie,
+    ),
+    201,
+  );
+  const questionText = start.question.text;
+  assert.ok(questionText);
+  const answered = ok(
+    await call(
+      "POST",
+      `/reflection-sessions/${start.session.id}/answers`,
+      {
+        questionId: start.question.id,
+        clientMessageId: randomUUID(),
+        text: "내가 일정을 맡아서 정리했다",
+      },
+      alice.cookie,
+    ),
+    201,
+  );
+  const letter = ok(
+    await call(
+      "POST",
+      "/letters",
+      { from: "2026-11-01", to: "2026-11-30", mode: "summary" },
+      alice.cookie,
+    ),
+    202,
+  );
+  await app.drain();
+  const ready = ok(
+    await call("GET", `/letters/${letter.letterId}`, undefined, alice.cookie),
+  ).letter;
+  const block = ready.blocks.find((b) => b.text.includes("일정을 맡아서"));
+  assert.ok(block, JSON.stringify(ready.blocks));
+  assert.deepEqual(block.questions, [questionText]);
+  // blocks without an answer behind them have no question
+  for (const b of ready.blocks.filter((x) => x !== block))
+    assert.deepEqual(b.questions, []);
+  // saving the letter back never stores the extra field
+  const saved = ok(
+    await call(
+      "PATCH",
+      `/letters/${letter.letterId}`,
+      { blocks: ready.blocks.map(({ id, text }) => ({ id, text })) },
+      alice.cookie,
+    ),
+  ).letter;
+  assert.ok(saved.blocks.every((b) => Array.isArray(b.questions)));
+  const evidenceId = answered.answer.evidenceId;
+  assert.equal(
+    ok(await call("GET", `/evidence/${evidenceId}`, undefined, alice.cookie))
+      .question,
+    questionText,
+  );
+  // a record has no question
+  assert.equal(
+    ok(await call("GET", `/evidence/${r.evidenceId}`, undefined, alice.cookie))
+      .question,
+    undefined,
+  );
+  // someone else cannot read the evidence at all
+  assert.notEqual(
+    (await call("GET", `/evidence/${evidenceId}`, undefined, bob.cookie))
+      .statusCode,
+    200,
+  );
+  // deleting the answer removes its question from the letter
+  assert.equal(
+    (
+      await call(
+        "DELETE",
+        `/reflection-answers/${answered.answer.id}`,
+        undefined,
+        alice.cookie,
+      )
+    ).statusCode,
+    204,
+  );
+  const after = ok(
+    await call("GET", `/letters/${letter.letterId}`, undefined, alice.cookie),
+  ).letter;
+  assert.ok(after.blocks.every((b) => !b.questions.includes(questionText)));
+});
