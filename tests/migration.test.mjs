@@ -24,24 +24,22 @@ test("legacy school records become private, tags separate by owner, data and ver
     old
       .prepare("INSERT INTO users VALUES(?,?,?,?,?,?)")
       .run(owner, owner, "school", owner, "", "2026-11-05");
-    old
-      .prepare("INSERT INTO documents VALUES(?,?,?,?,?,?,?,?,?)")
-      .run(
-        owner + "-record",
-        "record",
-        owner,
-        "school",
-        7,
-        "2026-11-05",
-        "2026-11-05",
-        null,
-        JSON.stringify({
-          schoolId: "school",
-          visibility: "school",
-          caption: "기존 기록",
-          tagIds: ["shared-tag"],
-        }),
-      );
+    old.prepare("INSERT INTO documents VALUES(?,?,?,?,?,?,?,?,?)").run(
+      owner + "-record",
+      "record",
+      owner,
+      "school",
+      7,
+      "2026-11-05",
+      "2026-11-05",
+      null,
+      JSON.stringify({
+        schoolId: "school",
+        visibility: "school",
+        caption: "기존 기록",
+        tagIds: ["shared-tag"],
+      }),
+    );
   }
   old.close();
   let store = database(path);

@@ -54,6 +54,7 @@ export async function upload(file: File, purpose: string) {
 export type User = {
   id: string;
   nickname: string;
+  handle?: string;
   bio: string;
   profileImageUrl?: string | null;
   profileUploadId?: string | null;

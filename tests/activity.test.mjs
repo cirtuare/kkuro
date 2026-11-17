@@ -562,7 +562,8 @@ test("account closure requires matching proof, revokes sessions and shares immed
     "ready",
   );
   assert.equal(
-    ok(await call("GET", "/users?q=alice", undefined, bob.cookie)).items.length,
+    ok(await call("GET", `/users?q=${alice.handle}`, undefined, bob.cookie))
+      .items.length,
     0,
   );
 });

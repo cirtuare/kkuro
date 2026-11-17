@@ -90,7 +90,6 @@ test("Kakao PKCE overrides default consent scopes and signs up without email or 
     signups++;
     expect(route.request().postDataJSON()).toEqual({
       accountProof: token,
-      nickname: user.nickname,
     });
     return route.fulfill({ status: 201, json: { user } });
   });

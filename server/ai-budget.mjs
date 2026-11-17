@@ -1,10 +1,16 @@
 import { id, now } from "./store.mjs";
 import { fail } from "./validation.mjs";
 
-export async function withAiBudget(store, user, run) {
+// scope/limit: separate daily counter (e.g. DM chat) so it does not eat letter/reflection quota
+export async function withAiBudget(
+  store,
+  user,
+  run,
+  { scope = "", limit = 5 } = {},
+) {
   const { db } = store;
   const token = id(),
-    day = now().slice(0, 10);
+    day = scope + now().slice(0, 10);
   store.transaction(() => {
     const pending = db
       .prepare("SELECT expiresAt FROM ai_reservations WHERE userId=?")
@@ -18,11 +24,11 @@ export async function withAiBudget(store, user, run) {
     const used = db
       .prepare("SELECT attempts FROM ai_usage WHERE userId=? AND day=?")
       .get(user.id, day);
-    if ((used?.attempts ?? 0) >= 5)
+    if ((used?.attempts ?? 0) >= limit)
       fail(
         429,
         "AI_DAILY_LIMIT",
-        "오늘의 AI 요청 5회를 모두 사용했어요. 직접 작성은 계속할 수 있어요.",
+        "오늘의 AI 요청 한도를 모두 사용했어요. 직접 작성은 계속할 수 있어요.",
       );
     db.prepare(
       "INSERT INTO ai_usage(userId,day,attempts) VALUES(?,?,1) ON CONFLICT(userId,day) DO UPDATE SET attempts=attempts+1",

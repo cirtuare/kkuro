@@ -166,3 +166,19 @@ test("letter and compose reject invented evidence, malformed blocks and unfinish
     }
   }
 });
+
+test("chat returns a bounded reply from the model", async () => {
+  const client = createOpenRouter({
+    apiKey: "k",
+    fetchImpl: async (_, init) => {
+      const body = JSON.parse(init.body);
+      assert.equal(body.max_tokens, 600);
+      assert.equal(body.response_format.json_schema.name, "kkuro_reply");
+      return reply(JSON.stringify({ reply: "그때 어떤 선택을 했어?" }));
+    },
+  });
+  assert.equal(
+    await client.chat([{ role: "user", text: "오늘 발표했어" }]),
+    "그때 어떤 선택을 했어?",
+  );
+});

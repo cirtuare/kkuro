@@ -343,6 +343,31 @@ test("sharing binds preview, current sources, files and revocation; old snapshot
     { expectedVersion: doc.version, expectedSiteVersion: 0 },
     alice.cookie,
   );
+  assert.deepEqual(
+    (await call("GET", "/me/site", undefined, alice.cookie)).json().theme,
+    { color: "#2b52a3", stickers: [] },
+  );
+  for (const bad of [
+    { color: "red", stickers: [] },
+    { color: "#112233", stickers: [{ e: "abc", x: 1, y: 1 }] },
+    { color: "#112233", stickers: [{ e: "✨✨", x: 1, y: 1 }] },
+    { color: "#112233", stickers: [{ e: "✨", x: 101, y: 1 }] },
+  ])
+    assert.equal(
+      (await call("PUT", "/me/site/theme", bad, alice.cookie)).statusCode,
+      422,
+    );
+  assert.equal(
+    (
+      await call(
+        "PUT",
+        "/me/site/theme",
+        { color: "#1F7F68", stickers: [{ e: "🌱", x: 20.04, y: 70 }] },
+        alice.cookie,
+      )
+    ).statusCode,
+    200,
+  );
   const p = (
     await call(
       "GET",
@@ -364,6 +389,10 @@ test("sharing binds preview, current sources, files and revocation; old snapshot
     (await call("GET", `/sites/${token}`)).json().sections.length,
     1,
   );
+  assert.deepEqual((await call("GET", `/sites/${token}`)).json().theme, {
+    color: "#1f7f68",
+    stickers: [{ e: "🌱", x: 20, y: 70 }],
+  });
   assert.equal(
     (await call("GET", `/assets/${r.uploadIds[0]}?share=${token}`)).statusCode,
     200,

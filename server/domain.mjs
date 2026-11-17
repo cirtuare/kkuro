@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { id, now } from "./store.mjs";
 import {
   fail,
@@ -62,6 +63,24 @@ export function domain(store) {
     !blocked(source.ownerId, user.id) &&
     (source.ownerId === user.id ||
       (source.visibility === "participants" && member(source, user)));
+  // Random public @id; created lazily so users from before this feature get one on first read.
+  function handleOf(key) {
+    const find = () =>
+      db.prepare("SELECT handle FROM handles WHERE userId=?").get(key)?.handle;
+    for (;;) {
+      const existing = find();
+      if (existing) return existing;
+      const handle = Array.from(
+        randomBytes(8),
+        (b) => "abcdefghijklmnopqrstuvwxyz0123456789"[b % 36],
+      ).join("");
+      try {
+        db.prepare("INSERT INTO handles VALUES(?,?)").run(key, handle);
+      } catch {
+        // handle collision or concurrent insert: loop re-reads and retries
+      }
+    }
+  }
   function publicProfile(key) {
     const u = db
       .prepare("SELECT id,nickname,bio,createdAt FROM users WHERE id=?")
@@ -70,6 +89,7 @@ export function domain(store) {
     const p = store.get(`profile:${key}`);
     return {
       ...u,
+      handle: handleOf(key),
       profileUploadId: p?.profileUploadId ?? null,
       profileImageUrl: p?.profileUploadId
         ? `/api/assets/${p.profileUploadId}`
@@ -438,6 +458,48 @@ export function domain(store) {
       return response;
     });
   }
+  // Site cover look: one main color + emoji stickers placed freely (x,y in % of the cover).
+  // any single emoji (incl. skin tones / ZWJ sequences), nothing else
+  const EMOJI =
+    /^\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic}|[\u{1F3FB}-\u{1F3FF}])*$/u;
+  const DEFAULT_THEME = { color: "#2b52a3", stickers: [] };
+  function themeOf(userId) {
+    const row = db
+      .prepare("SELECT body FROM site_decor WHERE userId=?")
+      .get(userId);
+    return row ? JSON.parse(row.body) : DEFAULT_THEME;
+  }
+  function setTheme(userId, body) {
+    const { color, stickers } = body ?? {};
+    const pct = (n) => typeof n === "number" && n >= 0 && n <= 100;
+    if (typeof color !== "string" || !/^#[0-9a-f]{6}$/i.test(color))
+      fail(422, "INVALID_THEME", "색을 다시 골라주세요.");
+    if (
+      !Array.isArray(stickers) ||
+      stickers.length > 12 ||
+      stickers.some(
+        (x) =>
+          typeof x?.e !== "string" ||
+          x.e.length > 20 ||
+          !EMOJI.test(x.e) ||
+          !pct(x.x) ||
+          !pct(x.y),
+      )
+    )
+      fail(422, "INVALID_THEME", "스티커는 12개까지 표지 안에 놓을 수 있어요.");
+    const theme = {
+      color: color.toLowerCase(),
+      stickers: stickers.map((x) => ({
+        e: x.e,
+        x: Math.round(x.x * 10) / 10,
+        y: Math.round(x.y * 10) / 10,
+      })),
+    };
+    db.prepare(
+      "INSERT INTO site_decor VALUES(?,?) ON CONFLICT(userId) DO UPDATE SET body=excluded.body",
+    ).run(userId, JSON.stringify(theme));
+    return theme;
+  }
   function site(user) {
     const row = db.prepare("SELECT * FROM sites WHERE ownerId=?").get(user.id);
     return row
@@ -649,6 +711,10 @@ export function domain(store) {
     activeUser,
     blocked,
     publicProfile,
+    handleOf,
+    themeOf,
+    setTheme,
+    DEFAULT_THEME,
     canShare,
     viewerEvidence,
     checkedEvidence,

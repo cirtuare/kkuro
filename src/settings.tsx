@@ -5,6 +5,8 @@ import {
   Button,
   ErrorBox,
   Header,
+  Icon,
+  Sheet,
   Loading,
   Empty,
   go,
@@ -59,7 +61,7 @@ export function Preferences() {
                 checked={form.recordPromptEnabled}
                 onChange={(e) => field("recordPromptEnabled", e.target.checked)}
               />
-              기록을 남기거나 공동 참여를 수락하면 꾸로 질문 받기
+              기록을 남기면 꾸로 질문 받기
             </label>
             <label className="check-label">
               <input
@@ -69,39 +71,34 @@ export function Preferences() {
               />
               주간 질문 받기
             </label>
-            <div className="two-fields">
-              <label>
-                질문 요일
-                <select
-                  value={form.weekday}
-                  onChange={(e) => field("weekday", Number(e.target.value))}
-                >
-                  {["월", "화", "수", "목", "금", "토", "일"].map((day, i) => (
-                    <option value={i} key={day}>
-                      {day}요일
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                질문 시간
-                <input
-                  type="time"
-                  value={form.localTime}
-                  onChange={(e) => field("localTime", e.target.value)}
-                  required
-                />
-              </label>
-            </div>
-            <label>
-              시간대
-              <input
-                value={form.timezone}
-                onChange={(e) => field("timezone", e.target.value)}
-                placeholder="Asia/Seoul"
-                required
-              />
-            </label>
+            {form.weeklyEnabled && (
+              <div className="two-fields">
+                <label>
+                  질문 요일
+                  <select
+                    value={form.weekday}
+                    onChange={(e) => field("weekday", Number(e.target.value))}
+                  >
+                    {["월", "화", "수", "목", "금", "토", "일"].map(
+                      (day, i) => (
+                        <option value={i} key={day}>
+                          {day}요일
+                        </option>
+                      ),
+                    )}
+                  </select>
+                </label>
+                <label>
+                  질문 시간
+                  <input
+                    type="time"
+                    value={form.localTime}
+                    onChange={(e) => field("localTime", e.target.value)}
+                    required
+                  />
+                </label>
+              </div>
+            )}
             <label className="check-label">
               <input
                 type="checkbox"
@@ -110,52 +107,55 @@ export function Preferences() {
                   field("dmNotificationEnabled", e.target.checked)
                 }
               />
-              새 DM을 앱 알림함에서 알려주기
+              새 DM 알림 받기
             </label>
-            <div className="two-fields">
-              <label>
-                휴식 시작
-                <input
-                  type="time"
-                  value={form.quietStart ?? ""}
-                  onChange={(e) => field("quietStart", e.target.value || null)}
-                />
-              </label>
-              <label>
-                휴식 끝
-                <input
-                  type="time"
-                  value={form.quietEnd ?? ""}
-                  onChange={(e) => field("quietEnd", e.target.value || null)}
-                />
-              </label>
-            </div>
-            <p className="helper">
-              휴식 시간에는 질문과 알림을 모아두었다가 이후에 보여줘요. 시간을
-              비우면 휴식 시간을 사용하지 않아요.
-            </p>
-            <label>
-              질문과 알림을 잠시 멈추기
-              <select
-                value={form.pausedUntil ? "paused" : "active"}
+            <label className="check-label">
+              <input
+                type="checkbox"
+                checked={!!form.pausedUntil}
                 onChange={(e) =>
                   field(
                     "pausedUntil",
-                    e.target.value === "active"
-                      ? null
-                      : new Date(Date.now() + 7 * 86400000).toISOString(),
+                    e.target.checked
+                      ? new Date(Date.now() + 7 * 86400000).toISOString()
+                      : null,
                   )
                 }
-              >
-                <option value="active">지금 받기</option>
-                <option value="paused">일주일 쉬기</option>
-              </select>
+              />
+              질문과 알림 일주일 쉬기
             </label>
             {form.pausedUntil && (
               <p className="helper">
-                {new Date(form.pausedUntil).toLocaleString("ko-KR")}까지 쉬어요.
+                {new Date(form.pausedUntil).toLocaleDateString("ko-KR")}까지
+                쉬어요.
               </p>
             )}
+            <details className="manage">
+              <summary>방해 금지 시간</summary>
+              <div className="two-fields">
+                <label>
+                  시작
+                  <input
+                    type="time"
+                    value={form.quietStart ?? ""}
+                    onChange={(e) =>
+                      field("quietStart", e.target.value || null)
+                    }
+                  />
+                </label>
+                <label>
+                  끝
+                  <input
+                    type="time"
+                    value={form.quietEnd ?? ""}
+                    onChange={(e) => field("quietEnd", e.target.value || null)}
+                  />
+                </label>
+              </div>
+              <p className="helper">
+                이 시간에는 알림을 모아두었다가 나중에 보여줘요.
+              </p>
+            </details>
             <Button type="submit" disabled={busy}>
               {saved ? "저장했어요" : "알림 설정 저장"}
             </Button>
@@ -237,6 +237,10 @@ export function Notifications() {
       <Header title="알림함" back="/" />
       <main className="page-content">
         <ErrorBox message={error || failure} />
+        <button className="notification" onClick={() => go("/collaborations")}>
+          <strong>함께한 기록</strong>
+          <small>참여 요청과 수락한 활동 보기</small>
+        </button>
         {!data ? (
           <Loading />
         ) : !data.items.length ? (
@@ -290,57 +294,70 @@ export function ProfilePhoto({
   setUser: (u: User) => void;
 }) {
   const [error, setError] = useState(""),
-    [busy, setBusy] = useState(false);
-  async function change(file?: File) {
-    if (!file) return;
+    [busy, setBusy] = useState(false),
+    [open, setOpen] = useState(false);
+  async function patch(run: () => Promise<Record<string, unknown>>) {
     setBusy(true);
     setError("");
     try {
-      const profileUploadId = await upload(file, "profile");
-      const r = await api("/me", "PATCH", { profileUploadId });
-      setUser(r.user);
+      setUser((await api("/me", "PATCH", await run())).user);
+      setOpen(false);
     } catch (e) {
       setError((e as Error).message);
+      setOpen(false);
     } finally {
       setBusy(false);
     }
   }
   return (
-    <div className="profile-photo-control">
-      {user.profileImageUrl && (
-        <img
-          className="avatar large"
-          src={user.profileImageUrl}
-          alt="내 프로필 사진"
-        />
-      )}
-      <label className="file-button">
-        {busy ? "사진 올리는 중" : "프로필 사진 바꾸기"}
-        <input
-          type="file"
-          accept="image/jpeg,image/png,image/webp"
-          disabled={busy}
-          onChange={(e) => change(e.target.files?.[0])}
-        />
-      </label>
-      {user.profileImageUrl && (
-        <button
-          className="text-button"
-          onClick={async () => {
-            try {
-              setUser(
-                (await api("/me", "PATCH", { profileUploadId: null })).user,
-              );
-            } catch (e) {
-              setError((e as Error).message);
-            }
-          }}
-        >
-          프로필 사진 지우기
-        </button>
-      )}
+    <>
+      <button
+        className="avatar-edit"
+        aria-label="프로필 사진 변경"
+        disabled={busy}
+        onClick={() => setOpen(true)}
+      >
+        {user.profileImageUrl ? (
+          <img
+            className="avatar large"
+            src={user.profileImageUrl}
+            alt="내 프로필 사진"
+          />
+        ) : (
+          <span className="avatar large">{user.nickname.slice(0, 1)}</span>
+        )}
+        <span className="avatar-plus">
+          <Icon name="plus" size={14} />
+        </span>
+      </button>
       <ErrorBox message={error} />
-    </div>
+      {open && (
+        <Sheet onClose={() => setOpen(false)}>
+          <label className="sheet-action">
+            프로필 사진 변경
+            <input
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file)
+                  void patch(async () => ({
+                    profileUploadId: await upload(file, "profile"),
+                  }));
+              }}
+            />
+          </label>
+          {user.profileImageUrl && (
+            <button
+              className="sheet-action danger"
+              onClick={() => patch(async () => ({ profileUploadId: null }))}
+            >
+              프로필 사진 삭제
+            </button>
+          )}
+        </Sheet>
+      )}
+    </>
   );
 }
 export function CloseAccount({ user }: { user: User }) {
