@@ -884,9 +884,16 @@ export function activity({
         ...rendered,
       };
     }
-    api("GET", "/letters/:id", (req) =>
-      letterView(d.own(req.params.id, req.user, "letter"), req.user),
-    );
+    api("GET", "/letters/:id", (req) => {
+      const l = d.own(req.params.id, req.user, "letter");
+      // 처음 열어 본 시각: 홈의 새 편지 표시 기준 (U4)
+      return letterView(
+        l.status === "ready" && !l.seenAt
+          ? store.save(l, { seenAt: new Date().toISOString() }, { bump: false })
+          : l,
+        req.user,
+      );
+    });
     api("PATCH", "/letters/:id", (req) => {
       const l = d.own(req.params.id, req.user, "letter"),
         patch = {};

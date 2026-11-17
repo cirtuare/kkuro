@@ -660,9 +660,21 @@ test("letter blocks and evidence carry the question an answer responded to, and 
     202,
   );
   await app.drain();
+  // 처음 열기 전에는 읽지 않은 편지, 열면 seenAt이 생긴다 (홈의 새 편지 표시)
+  const unread = (
+    ok(await call("GET", "/letters", undefined, alice.cookie)).items ?? []
+  ).find((l) => l.id === letter.letterId);
+  assert.equal(unread.status, "ready");
+  assert.equal(unread.seenAt, undefined);
   const ready = ok(
     await call("GET", `/letters/${letter.letterId}`, undefined, alice.cookie),
   ).letter;
+  assert.ok(ready.seenAt);
+  assert.ok(
+    ok(await call("GET", "/letters", undefined, alice.cookie)).items.find(
+      (l) => l.id === letter.letterId,
+    ).seenAt,
+  );
   const block = ready.blocks.find((b) => b.text.includes("일정을 맡아서"));
   assert.ok(block, JSON.stringify(ready.blocks));
   assert.deepEqual(block.questions, [questionText]);

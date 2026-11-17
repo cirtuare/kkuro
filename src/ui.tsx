@@ -401,14 +401,20 @@ export function LabeledIcon({
   icon,
   label,
   onClick,
+  art,
 }: {
   icon: string;
   label: string;
   onClick: () => void;
+  art?: string; // 아이콘 대신 보이는 그림 (새 소식 표시)
 }) {
   return (
     <button className="icon-button labeled" onClick={onClick}>
-      <Icon name={icon} size={20} />
+      {art ? (
+        <img className="labeled-art" src={art} alt="" />
+      ) : (
+        <Icon name={icon} size={20} />
+      )}
       <span>{label}</span>
     </button>
   );

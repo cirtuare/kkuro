@@ -313,6 +313,10 @@ function SourceCard({ source }: { source: Source }) {
 function Feed() {
   const [tagId, setTagId] = useState("");
   const { data: projectTags } = useLoad<any>("/tags?limit=100");
+  const { data: letters } = useLoad<any>("/letters");
+  const newLetter = letters?.items.some(
+    (l: any) => l.status === "ready" && !l.seenAt,
+  );
   const { data, error, reload } = useLoad<{
     items: Source[];
     nextCursor: string | null;
@@ -348,7 +352,8 @@ function Feed() {
           />
           <LabeledIcon
             icon="mail"
-            label="성장 편지"
+            label={newLetter ? "새 편지" : "성장 편지"}
+            art={newLetter ? "/design/letter-closed.svg" : undefined}
             onClick={() => go("/letters")}
           />
           <LabeledIcon icon="send" label="쪽지" onClick={() => go("/inbox")} />
@@ -914,6 +919,12 @@ function Messages({ user, recordId }: { user: User; recordId?: string }) {
         .catch(() => {});
   }, [recordId]);
   const [key, setKey] = useState(crypto.randomUUID());
+  // 가장 최근 회고를 3개 질문까지 마쳤고 하루 안이면 응원 장면 (포즈 C)
+  const last = data?.sessions?.[0];
+  const done =
+    last?.status === "completed" &&
+    last.questionIndex >= 3 &&
+    Date.now() - Date.parse(last.updatedAt) < 86400000;
   useEffect(() => {
     const tick = () => {
       if (document.visibilityState === "visible")
@@ -1238,14 +1249,19 @@ function Messages({ user, recordId }: { user: User; recordId?: string }) {
                   여기까지 할래
                 </button>
               </div>
-              <span>
-                {active.questionSource === "ai"
-                  ? "AI가 만든 회고 질문"
-                  : "지금 돌아보는 질문"}{" "}
-                · {active.questionIndex + 1}/3
-                {active.recordId ? " · 이 기록을 보고 물었어요" : ""}
-              </span>
-              <p>{active.question?.text}</p>
+              <div className="q-row">
+                <img className="q-pose" src="/design/kkuro-pose-b.svg" alt="" />
+                <div>
+                  <span>
+                    {active.questionSource === "ai"
+                      ? "AI가 만든 회고 질문"
+                      : "지금 돌아보는 질문"}{" "}
+                    · {active.questionIndex + 1}/3
+                    {active.recordId ? " · 이 기록을 보고 물었어요" : ""}
+                  </span>
+                  <p>{active.question?.text}</p>
+                </div>
+              </div>
             </div>
             <form onSubmit={send} className="dm-composer">
               <label className="sr-only" htmlFor="answer">
@@ -1276,6 +1292,16 @@ function Messages({ user, recordId }: { user: User; recordId?: string }) {
           </div>
         ) : (
           <div className="chat-next">
+            {done && (
+              <div className="reflection-done" role="status">
+                <img src="/design/kkuro-pose-c.svg" alt="" />
+                <strong>오늘 질문 3개를 모두 이야기했어</strong>
+                <small>
+                  나눈 이야기는 '내 기록'에 남았어. 이어서 웹사이트로 만들어
+                  볼까?
+                </small>
+              </div>
+            )}
             {recordId && data?.aiAvailable && (
               <p className="helper">
                 'AI 질문으로 돌아보기'를 고르면 이 기록의 글과 활동일이 AI에
