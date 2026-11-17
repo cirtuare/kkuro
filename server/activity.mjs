@@ -536,13 +536,11 @@ export function activity({
           ? await withAiBudget(store, user, () =>
               ai.letter({ from: l.from, to: l.to, sources }),
             )
-          : sources
-              .slice(0, 6)
-              .map((s) => ({
-                text: `${s.activityDate}, 네가 남긴 이야기야.\n“${s.text || s.title || "사진으로 남긴 순간"}”\n이 순간에서 네가 선택한 일은 무엇이었는지 다시 읽어봐.`,
-                evidenceIds: [s.evidenceId],
-                layout: "stack",
-              }));
+          : sources.slice(0, 6).map((s) => ({
+              text: `“${s.text || s.title || "사진으로 남긴 순간"}”\n이 순간에서 네가 선택한 일은 무엇이었는지 다시 읽어봐.`,
+              evidenceIds: [s.evidenceId],
+              layout: "stack",
+            }));
       store.transaction(() => {
         validateFresh(sources, user);
         const current = d.own(l.id, user, "letter");
@@ -846,6 +844,13 @@ export function activity({
         req.query,
       ),
     );
+    // 편지 문단의 근거가 회고 답변이면 그때의 질문을 함께 돌려준다
+    const questionOf = (key) => {
+      const s = store.get(store.get(key)?.sourceId);
+      return s?.kind === "reflection_answer" && s.questionId
+        ? store.get(s.questionId)?.text
+        : undefined;
+    };
     function letterView(l, user) {
       const rendered = d.preview(l.blocks ?? [], user);
       return {
@@ -865,6 +870,10 @@ export function activity({
               ...b,
               text: sourceStatus === "unavailable" ? "" : b.text,
               sourceStatus,
+              questions:
+                sourceStatus === "unavailable"
+                  ? []
+                  : [...new Set(b.evidenceIds.map(questionOf).filter(Boolean))],
             };
           }),
         },

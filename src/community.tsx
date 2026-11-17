@@ -1,9 +1,16 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import { api, type User, type Source } from "./api";
 import {
   Button,
   ErrorBox,
   Header,
+  Icon,
   Empty,
   Loading,
   go,
@@ -14,14 +21,31 @@ import {
 export function UserSearch({
   onSelect,
   label = "함께한 사람 찾기",
+  action = "선택",
 }: {
   onSelect: (u: any) => Promise<void>;
   label?: string;
+  action?: string;
 }) {
   const [query, setQuery] = useState(""),
     [search, setSearch] = useState("");
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
+  const recent = useLoad<{ items: any[] }>("/me/collaborators");
+  async function choose(u: any) {
+    setBusy(true);
+    setError("");
+    try {
+      await onSelect(u);
+      setSearch("");
+      setQuery("");
+      recent.reload();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
     <div className="people-search">
       <form
@@ -31,51 +55,86 @@ export function UserSearch({
           setSearch(query.trim());
         }}
       >
-        <label>
-          {label}
+        <label className="search-field">
+          <span className="sr-only">{label}</span>
+          <Icon name="search" size={18} />
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             maxLength={100}
-            placeholder="닉네임으로 찾기"
+            placeholder="@아이디로 찾기"
           />
         </label>
         <Button type="submit" secondary disabled={!query.trim()}>
           검색
         </Button>
       </form>
+      <p className="helper">
+        친구의 @아이디를 입력해요. 아이디는 친구의 마이페이지에서 볼 수 있어요.
+      </p>
       <ErrorBox message={error} />
+      {!search && !!recent.data?.items.length && (
+        <div className="person-results">
+          <p className="helper">전에 함께한 친구</p>
+          {recent.data.items.map((u) => (
+            <PersonRow
+              key={u.id}
+              u={u}
+              busy={busy}
+              action={action}
+              pick={choose}
+            />
+          ))}
+        </div>
+      )}
       {search && (
         <UserResults
           key={search}
           query={search}
           busy={busy}
-          select={async (u) => {
-            setBusy(true);
-            setError("");
-            try {
-              await onSelect(u);
-              setSearch("");
-              setQuery("");
-            } catch (e) {
-              setError((e as Error).message);
-            } finally {
-              setBusy(false);
-            }
-          }}
+          action={action}
+          select={choose}
         />
       )}
     </div>
+  );
+}
+function PersonRow({
+  u,
+  busy,
+  action,
+  pick,
+}: {
+  u: any;
+  busy: boolean;
+  action: string;
+  pick: (u: any) => void;
+}) {
+  return (
+    <button className="person-row" disabled={busy} onClick={() => pick(u)}>
+      {u.profileImageUrl ? (
+        <img className="avatar" src={u.profileImageUrl} alt="" />
+      ) : (
+        <span className="avatar">{u.nickname.slice(0, 1)}</span>
+      )}
+      <span>
+        {u.nickname}
+        <small> @{u.handle}</small>
+      </span>
+      <span>{action}</span>
+    </button>
   );
 }
 function UserResults({
   query,
   select,
   busy,
+  action,
 }: {
   query: string;
   select: (u: any) => void;
   busy: boolean;
+  action: string;
 }) {
   const { data, error, more } = usePaged(
     `/users?q=${encodeURIComponent(query)}`,
@@ -86,23 +145,18 @@ function UserResults({
       {!data && !error ? (
         <Loading />
       ) : !data?.items.length ? (
-        <p className="helper">이 닉네임을 가진 사용자를 찾지 못했어요.</p>
+        <p className="helper">
+          이 아이디의 사용자를 찾지 못했어요. 아이디를 정확히 입력해주세요.
+        </p>
       ) : (
         data.items.map((u) => (
-          <button
-            className="person-row"
+          <PersonRow
             key={u.id}
-            disabled={busy}
-            onClick={() => select(u)}
-          >
-            {u.profileImageUrl ? (
-              <img className="avatar" src={u.profileImageUrl} alt="" />
-            ) : (
-              <span className="avatar">{u.nickname.slice(0, 1)}</span>
-            )}
-            <span>{u.nickname}</span>
-            <span>선택</span>
-          </button>
+            u={u}
+            busy={busy}
+            action={action}
+            pick={select}
+          />
         ))
       )}
       {data?.nextCursor && (
@@ -142,7 +196,7 @@ export function ReportForm({
     <div className="report-control">
       {done ? (
         <p role="status" className="helper">
-          신고를 접수했어요. 마이페이지에서 확인할 수 있어요.
+          신고를 접수했어요. 설정에서 확인할 수 있어요.
         </p>
       ) : (
         <button className="text-button muted" onClick={() => setOpen(!open)}>
@@ -174,11 +228,13 @@ export function SourceExtras({
   user,
   details,
   reload,
+  children,
 }: {
   source: Source;
   user: User;
   details: any;
   reload: () => void;
+  children?: ReactNode;
 }) {
   const owner = source.ownerId === user.id,
     plural = source.kind === "record" ? "records" : "artifacts";
@@ -193,6 +249,7 @@ export function SourceExtras({
   );
   const [external, setExternal] = useState<any>();
   const [allowed, setAllowed] = useState<string[]>([]);
+  const [scope, setScope] = useState("");
   useEffect(() => {
     setEvidenceIds(details.contribution?.evidenceIds ?? []);
     setRole(details.contribution?.role ?? "");
@@ -227,109 +284,19 @@ export function SourceExtras({
           {note}
         </p>
       )}
-      <h2>함께한 사람과 나의 역할</h2>
-      <div className="tag-row">
-        {details.participants?.map((p: any) => (
-          <span className="tag" key={p.id}>
-            {p.nickname}
-          </span>
-        ))}
-      </div>
-      {owner && source.kind === "record" && (
-        <UserSearch
-          onSelect={async (u) => {
-            await api(`/records/${source.id}/collaborations`, "POST", {
-              userIds: [u.id],
-            });
-            setNote(`${u.nickname}님에게 참여 요청을 보냈어요.`);
-          }}
-        />
+      {source.kind === "record" && (
+        <>
+          <Reactions source={source} details={details} reload={reload} />
+          <Comments source={source} user={user} />
+          {!owner && <RecordReply recordId={source.id} />}
+        </>
       )}
-      {details.capabilities?.canLeave && (
-        <Button
-          secondary
-          disabled={busy}
-          onClick={() =>
-            act(async () => {
-              await api(`/records/${source.id}/collaborations/me`, "PATCH", {
-                action: "leave",
-              });
-              go("/library");
-            }, "공동 기록 연결을 해제했어요.")
-          }
-        >
-          참여 연결 해제
-        </Button>
-      )}
-      {details.capabilities?.canContribute && (
-        <form
-          className="stack-form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void act(
-              () =>
-                api(`/${plural}/${source.id}/contributions/me`, "PUT", {
-                  role,
-                  reason,
-                  evidenceIds,
-                }),
-              "나의 역할을 저장했어요.",
-            );
-          }}
-        >
-          <label>
-            내가 맡은 역할
-            <textarea
-              value={role}
-              onChange={(e) => setRole(e.target.value)}
-              maxLength={1000}
-              required
-              placeholder="이 활동에서 내가 직접 한 일"
-            />
-          </label>
-          <label>
-            이렇게 선택한 이유
-            <textarea
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              maxLength={2000}
-            />
-          </label>
-          <details>
-            <summary>내 역할을 설명할 자료 선택</summary>
-            {evidence.data?.items.map((s) => (
-              <label className="check-label" key={s.evidenceId}>
-                <input
-                  type="checkbox"
-                  checked={evidenceIds.includes(s.evidenceId)}
-                  onChange={(e) =>
-                    setEvidenceIds(
-                      e.target.checked
-                        ? [...evidenceIds, s.evidenceId]
-                        : evidenceIds.filter((key) => key !== s.evidenceId),
-                    )
-                  }
-                />
-                {s.title || s.caption || s.text || "사진 기록"}
-              </label>
-            ))}
-            {evidence.data?.nextCursor && (
-              <Button secondary onClick={evidence.more}>
-                자료 더 보기
-              </Button>
-            )}
-            <ErrorBox message={evidence.error} />
-          </details>
-          <Button secondary type="submit" disabled={busy}>
-            내 역할 저장
-          </Button>
-        </form>
-      )}
+      {/* 초대·공개 범위는 더보기 밖으로 꺼내 항상 보이게 한다 (UT U1·U11·U13) */}
       {owner && (
-        <div className="stack-form">
-          <h2>누구에게 보여줄까?</h2>
+        <section className="access-box">
+          <h2>누가 볼 수 있어요?</h2>
           <label>
-            기록 공개 범위
+            <span className="sr-only">기록 공개 범위</span>
             <select
               value={source.visibility}
               disabled={busy}
@@ -348,119 +315,270 @@ export function SourceExtras({
             </select>
           </label>
           <p className="helper">
-            참여자가 이 자료를 본인 웹사이트에서 외부에 공유할 수 있는지도 직접
-            정해요.
+            {source.visibility === "private"
+              ? "지금은 나만 볼 수 있어요."
+              : "내가 초대해서 수락한 참여자도 볼 수 있어요."}
           </p>
-          <label>
-            참여자의 외부 공유
-            <select
-              value={external?.mode ?? "owner_only"}
-              onChange={(e) =>
-                setExternal({ ...external, mode: e.target.value })
-              }
-            >
-              <option value="owner_only">나만 사용</option>
-              <option value="accepted_participants">
-                수락한 참여자 모두 허용
-              </option>
-              <option value="selected_participants">
-                선택한 참여자만 허용
-              </option>
-            </select>
-          </label>
-          {external?.mode === "selected_participants" && (
-            <div className="check-list">
-              {details.participants?.map((p: any) => (
-                <label key={p.id}>
-                  <input
-                    type="checkbox"
-                    checked={allowed.includes(p.id)}
-                    onChange={(e) =>
-                      setAllowed(
-                        e.target.checked
-                          ? [...allowed, p.id]
-                          : allowed.filter((x) => x !== p.id),
-                      )
-                    }
-                  />
+        </section>
+      )}
+      {owner && source.kind === "record" && (
+        <section className="access-box">
+          <h2>함께한 친구 초대</h2>
+          <p className="helper">
+            친구가 수락하면 공개 범위가 '수락한 참여자'일 때 이 기록을 보고
+            댓글·반응을 남길 수 있어요. 기록을 고치거나 지우는 건 나만 할 수
+            있어요.
+          </p>
+          {!!details.participants?.length && (
+            <div className="tag-row">
+              {details.participants.map((p: any) => (
+                <span className="tag" key={p.id}>
                   {p.nickname}
-                </label>
+                </span>
               ))}
             </div>
           )}
+          {!!source.tags?.length && (
+            <label>
+              초대 범위
+              <select value={scope} onChange={(e) => setScope(e.target.value)}>
+                <option value="">이 기록만</option>
+                {source.tags.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    #{t.name} 프로젝트의 내 기록 모두
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <UserSearch
+            action="참여 요청 보내기"
+            onSelect={async (u) => {
+              const hint =
+                source.visibility === "private"
+                  ? " 공개 범위가 '나만 보기'라 수락해도 아직 볼 수 없어요."
+                  : "";
+              if (scope) {
+                const r = await api(`/tags/${scope}/collaborations`, "POST", {
+                  userIds: [u.id],
+                });
+                setNote(
+                  `${u.nickname}님에게 #${r.tag.name} 기록 ${r.records}개의 참여 요청을 보냈어요.${hint}`,
+                );
+              } else {
+                await api(`/records/${source.id}/collaborations`, "POST", {
+                  userIds: [u.id],
+                });
+                setNote(`${u.nickname}님에게 참여 요청을 보냈어요.${hint}`);
+              }
+            }}
+          />
+        </section>
+      )}
+      <details className="manage">
+        <summary>더보기</summary>
+        <h2>함께한 사람과 나의 역할</h2>
+        {!owner && (
+          <div className="tag-row">
+            {details.participants?.map((p: any) => (
+              <span className="tag" key={p.id}>
+                {p.nickname}
+              </span>
+            ))}
+          </div>
+        )}
+        {details.capabilities?.canLeave && (
           <Button
             secondary
             disabled={busy}
             onClick={() =>
-              act(
-                () =>
-                  api(
-                    `/${plural}/${source.id}/external-use-permissions`,
-                    "PUT",
-                    {
-                      mode: external?.mode ?? "owner_only",
-                      allowedUserIds: allowed,
-                    },
-                  ),
-                "외부 공유 권한을 저장했어요.",
-              )
-            }
-          >
-            외부 공유 권한 저장
-          </Button>
-        </div>
-      )}
-      {!owner && (
-        <div className="button-row">
-          <Button
-            secondary
-            onClick={() =>
               act(async () => {
-                const r = await api("/site-drafts", "POST", {
-                  evidenceIds: [source.evidenceId],
+                await api(`/records/${source.id}/collaborations/me`, "PATCH", {
+                  action: "leave",
                 });
-                go(`/site/edit/${r.draft.id}`);
-              }, "")
+                go("/library");
+              }, "공동 기록 연결을 해제했어요.")
             }
           >
-            내 웹사이트에 담기
+            참여 연결 해제
           </Button>
-          {source.kind === "record" && (
+        )}
+        {details.capabilities?.canContribute && (
+          <form
+            className="stack-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void act(
+                () =>
+                  api(`/${plural}/${source.id}/contributions/me`, "PUT", {
+                    role,
+                    reason,
+                    evidenceIds,
+                  }),
+                "나의 역할을 저장했어요.",
+              );
+            }}
+          >
+            <label>
+              내가 맡은 역할
+              <textarea
+                value={role}
+                onChange={(e) => setRole(e.target.value)}
+                maxLength={1000}
+                required
+                placeholder="이 활동에서 내가 직접 한 일"
+              />
+            </label>
+            <label>
+              이렇게 선택한 이유
+              <textarea
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                maxLength={2000}
+              />
+            </label>
+            <details>
+              <summary>내 역할을 설명할 자료 선택</summary>
+              {evidence.data?.items.map((s) => (
+                <label className="check-label" key={s.evidenceId}>
+                  <input
+                    type="checkbox"
+                    checked={evidenceIds.includes(s.evidenceId)}
+                    onChange={(e) =>
+                      setEvidenceIds(
+                        e.target.checked
+                          ? [...evidenceIds, s.evidenceId]
+                          : evidenceIds.filter((key) => key !== s.evidenceId),
+                      )
+                    }
+                  />
+                  {s.title || s.caption || s.text || "사진 기록"}
+                </label>
+              ))}
+              {evidence.data?.nextCursor && (
+                <Button secondary onClick={evidence.more}>
+                  자료 더 보기
+                </Button>
+              )}
+              <ErrorBox message={evidence.error} />
+            </details>
+            <Button secondary type="submit" disabled={busy}>
+              내 역할 저장
+            </Button>
+          </form>
+        )}
+        {owner && (
+          <div className="stack-form">
+            <h2>외부 공유 권한</h2>
+            <p className="helper">
+              참여자가 이 자료를 본인 웹사이트에서 외부에 공유할 수 있는지도
+              직접 정해요.
+            </p>
+            <label>
+              참여자의 외부 공유
+              <select
+                value={external?.mode ?? "owner_only"}
+                onChange={(e) =>
+                  setExternal({ ...external, mode: e.target.value })
+                }
+              >
+                <option value="owner_only">나만 사용</option>
+                <option value="accepted_participants">
+                  수락한 참여자 모두 허용
+                </option>
+                <option value="selected_participants">
+                  선택한 참여자만 허용
+                </option>
+              </select>
+            </label>
+            {external?.mode === "selected_participants" && (
+              <div className="check-list">
+                {details.participants?.map((p: any) => (
+                  <label key={p.id}>
+                    <input
+                      type="checkbox"
+                      checked={allowed.includes(p.id)}
+                      onChange={(e) =>
+                        setAllowed(
+                          e.target.checked
+                            ? [...allowed, p.id]
+                            : allowed.filter((x) => x !== p.id),
+                        )
+                      }
+                    />
+                    {p.nickname}
+                  </label>
+                ))}
+              </div>
+            )}
             <Button
               secondary
-              onClick={() => go(`/messages?record=${source.id}`)}
+              disabled={busy}
+              onClick={() =>
+                act(
+                  () =>
+                    api(
+                      `/${plural}/${source.id}/external-use-permissions`,
+                      "PUT",
+                      {
+                        mode: external?.mode ?? "owner_only",
+                        allowedUserIds: allowed,
+                      },
+                    ),
+                  "외부 공유 권한을 저장했어요.",
+                )
+              }
             >
-              함께한 활동 돌아보기
+              외부 공유 권한 저장
             </Button>
-          )}
-        </div>
-      )}
-      {source.kind === "record" && (
-        <>
-          <Reactions source={source} details={details} reload={reload} />
-          <Comments source={source} user={user} />
-          {!owner && <RecordReply recordId={source.id} />}
-        </>
-      )}
-      {!owner && (
-        <>
-          <Button
-            secondary
-            disabled={busy}
-            onClick={() =>
-              act(async () => {
-                await api(`/blocks/${source.ownerId}`, "PUT", {});
-                go("/library");
-              }, "사용자를 차단했어요.")
-            }
-          >
-            작성자 차단
-          </Button>
-          {source.kind === "record" && (
-            <ReportForm type="record" targetId={source.id} />
-          )}
-        </>
-      )}
+          </div>
+        )}
+        {!owner && (
+          <div className="button-row">
+            <Button
+              secondary
+              onClick={() =>
+                act(async () => {
+                  const r = await api("/site-drafts", "POST", {
+                    evidenceIds: [source.evidenceId],
+                  });
+                  go(`/site/edit/${r.draft.id}`);
+                }, "")
+              }
+            >
+              내 웹사이트에 담기
+            </Button>
+            {source.kind === "record" && (
+              <Button
+                secondary
+                onClick={() => go(`/messages?record=${source.id}`)}
+              >
+                함께한 활동 돌아보기
+              </Button>
+            )}
+          </div>
+        )}
+        {!owner && (
+          <>
+            <Button
+              secondary
+              disabled={busy}
+              onClick={() =>
+                act(async () => {
+                  await api(`/blocks/${source.ownerId}`, "PUT", {});
+                  go("/library");
+                }, "사용자를 차단했어요.")
+              }
+            >
+              작성자 차단
+            </Button>
+            {source.kind === "record" && (
+              <ReportForm type="record" targetId={source.id} />
+            )}
+          </>
+        )}
+        {children}
+      </details>
     </section>
   );
 }
@@ -476,7 +594,6 @@ function Reactions({
   const [error, setError] = useState("");
   return (
     <div>
-      <h2>이 순간에 반응하기</h2>
       <div className="reaction-row">
         {["👍", "❤️", "👏", "😊", "✨", "💪"].map((emoji) => (
           <button
@@ -496,7 +613,10 @@ function Reactions({
               }
             }}
           >
-            {emoji} <span>{details.reactions?.[emoji] ?? 0}</span>
+            {emoji}
+            {!!details.reactions?.[emoji] && (
+              <span>{details.reactions[emoji]}</span>
+            )}
           </button>
         ))}
       </div>
@@ -532,7 +652,7 @@ function Comments({ source, user }: { source: Source; user: User }) {
   }
   return (
     <section className="comments">
-      <h2>함께 나누는 이야기</h2>
+      <h2>댓글</h2>
       <ErrorBox message={error || failure} />
       {data?.items.map((c) => (
         <article key={c.id} className="comment">
@@ -573,32 +693,40 @@ function Comments({ source, user }: { source: Source; user: User }) {
           댓글 더 보기
         </Button>
       )}
-      <form onSubmit={submit} className="stack-form">
-        <label>
+      <form onSubmit={submit} className="dm-composer comment-composer">
+        <label className="sr-only" htmlFor="comment-text">
           {edit ? "댓글 고치기" : "댓글 남기기"}
-          <textarea
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            maxLength={2000}
-            required
-          />
         </label>
-        <Button type="submit" disabled={busy || !text.trim()}>
-          {edit ? "댓글 수정 저장" : "댓글 보내기"}
-        </Button>
-        {edit && (
-          <button
-            type="button"
-            className="text-button"
-            onClick={() => {
-              setEdit(undefined);
-              setText("");
-            }}
-          >
-            수정 취소
-          </button>
-        )}
+        <textarea
+          id="comment-text"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          maxLength={2000}
+          rows={1}
+          placeholder={edit ? "댓글 고치기" : "댓글 남기기..."}
+          required
+        />
+        <button
+          type="submit"
+          className="send-button"
+          aria-label={edit ? "댓글 수정 저장" : "댓글 보내기"}
+          disabled={busy || !text.trim()}
+        >
+          <Icon name="send" size={22} />
+        </button>
       </form>
+      {edit && (
+        <button
+          type="button"
+          className="text-button"
+          onClick={() => {
+            setEdit(undefined);
+            setText("");
+          }}
+        >
+          수정 취소
+        </button>
+      )}
     </section>
   );
 }
@@ -739,7 +867,7 @@ export function Inbox() {
   }, []);
   return (
     <>
-      <Header title="우리의 대화" back="/" />
+      <Header title="메시지" back="/" />
       <main className="page-content">
         <UserSearch
           label="새 DM 상대 찾기"
@@ -781,7 +909,10 @@ export function Inbox() {
                   </small>
                 </span>
                 {item.unreadCount > 0 && (
-                  <span className="unread-count">{item.unreadCount}</span>
+                  <span
+                    className="unread-count"
+                    aria-label={`안 읽은 메시지 ${item.unreadCount}개`}
+                  />
                 )}
               </button>
             ))}
@@ -847,6 +978,9 @@ export function HumanChat({
       setBusy(false);
     }
   }
+  useEffect(() => {
+    scrollTo(0, document.body.scrollHeight);
+  }, [data?.items[0]?.id]);
   const all = [
     ...new Map(
       [...(data?.items ?? []), ...older].map((m) => [m.id, m]),
@@ -875,15 +1009,12 @@ export function HumanChat({
             이전 메시지 보기
           </Button>
         )}
-        <div className="message-list">
+        <div className="message-list thread">
           {all.map((m) => (
             <article
               className={`message ${m.senderId === user.id ? "mine" : "theirs"}`}
               key={m.id}
             >
-              <span>
-                {m.senderId === user.id ? "나" : data?.conversation.title}
-              </span>
               <p>{m.text}</p>
               {m.senderId === user.id && !m.cancelled && (
                 <small>
@@ -931,23 +1062,30 @@ export function HumanChat({
             차단되었거나 탈퇴한 사용자에게는 메시지를 보낼 수 없어요.
           </p>
         ) : (
-          <form onSubmit={send} className="chat-composer">
-            <label>
-              메시지
+          <div className="chat-next">
+            <form onSubmit={send} className="dm-composer">
               <textarea
+                aria-label="메시지"
+                placeholder="메시지 보내기..."
                 value={text}
                 onChange={(e) => {
                   setText(e.target.value);
                   clientId.current = crypto.randomUUID();
                 }}
+                rows={1}
                 maxLength={5000}
                 required
               />
-            </label>
-            <Button type="submit" disabled={busy || !text.trim()}>
-              메시지 보내기
-            </Button>
-          </form>
+              <button
+                type="submit"
+                className="text-button"
+                aria-label="메시지 보내기"
+                disabled={busy || !text.trim()}
+              >
+                보내기
+              </button>
+            </form>
+          </div>
         )}
         {data?.conversation.recipient && !data.conversation.blocked && (
           <button

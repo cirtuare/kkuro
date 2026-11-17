@@ -4,6 +4,9 @@ import {
   Button,
   ErrorBox,
   Header,
+  Icon,
+  Sheet,
+  Segmented,
   Loading,
   Empty,
   go,
@@ -20,7 +23,8 @@ export function Letters() {
     [to, setTo] = useState(new Date().toISOString().slice(0, 10));
   const [mode, setMode] = useState("summary"),
     [failure, setFailure] = useState(""),
-    [busy, setBusy] = useState(false);
+    [busy, setBusy] = useState(false),
+    [adding, setAdding] = useState(false);
   async function submit(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -36,53 +40,63 @@ export function Letters() {
   }
   return (
     <>
-      <Header title="꾸로의 성장 편지" back="/messages" />
+      <Header title="꾸로의 성장 편지" back="/messages">
+        <button
+          className="icon-button"
+          aria-label="새 편지 만들기"
+          onClick={() => setAdding(true)}
+        >
+          <Icon name="plus" />
+        </button>
+      </Header>
+      {adding && (
+        <Sheet onClose={() => setAdding(false)}>
+          <form className="stack-form" onSubmit={submit}>
+            <div className="two-fields">
+              <label>
+                시작일
+                <input
+                  type="date"
+                  value={from}
+                  onChange={(e) => setFrom(e.target.value)}
+                  max={to}
+                  required
+                />
+              </label>
+              <label>
+                종료일
+                <input
+                  type="date"
+                  value={to}
+                  onChange={(e) => setTo(e.target.value)}
+                  min={from}
+                  required
+                />
+              </label>
+            </div>
+            <Segmented
+              label="편지 만들기"
+              value={mode}
+              onChange={setMode}
+              options={[
+                { value: "summary", label: "내가 남긴 말 모아보기" },
+                { value: "ai", label: "AI와 성장 돌아보기" },
+              ]}
+            />
+            {mode === "ai" && (
+              <p className="helper">
+                선택 기간의 기록·회고 글을 AI에 보내 편지를 만들어요. 사실과
+                다른 문장은 직접 고칠 수 있어요.
+              </p>
+            )}
+            <Button type="submit" disabled={busy}>
+              이 기간의 편지 만들기
+            </Button>
+            <ErrorBox message={failure} />
+          </form>
+        </Sheet>
+      )}
       <main className="page-content">
-        <p className="page-intro">
-          네가 남긴 순간을 다시 읽는 시간.
-          <br />
-          문장마다 어떤 기록에서 왔는지 확인할 수 있어.
-        </p>
-        <form className="stack-form" onSubmit={submit}>
-          <div className="two-fields">
-            <label>
-              시작일
-              <input
-                type="date"
-                value={from}
-                onChange={(e) => setFrom(e.target.value)}
-                required
-              />
-            </label>
-            <label>
-              종료일
-              <input
-                type="date"
-                value={to}
-                onChange={(e) => setTo(e.target.value)}
-                min={from}
-                required
-              />
-            </label>
-          </div>
-          <label>
-            편지 만들기
-            <select value={mode} onChange={(e) => setMode(e.target.value)}>
-              <option value="summary">내가 남긴 말 모아보기</option>
-              <option value="ai">AI와 성장 돌아보기</option>
-            </select>
-          </label>
-          {mode === "ai" && (
-            <p className="helper">
-              선택 기간의 기록·회고 글을 AI에 보내 편지를 만들어요. 사실과 다른
-              문장은 직접 고칠 수 있어요.
-            </p>
-          )}
-          <Button type="submit" disabled={busy}>
-            이 기간의 편지 만들기
-          </Button>
-          <ErrorBox message={failure} />
-        </form>
         <label className="check-label">
           <input
             type="checkbox"
@@ -138,7 +152,13 @@ export function Letters() {
     </>
   );
 }
-export function LetterPage({ letterId }: { letterId: string }) {
+export function LetterPage({
+  letterId,
+  nickname,
+}: {
+  letterId: string;
+  nickname: string;
+}) {
   const { data, error, reload } = useLoad<any>(`/letters/${letterId}`);
   const [blocks, setBlocks] = useState<any[]>([]),
     [selected, setSelected] = useState<string[]>([]),
@@ -226,12 +246,8 @@ export function LetterPage({ letterId }: { letterId: string }) {
         ) : (
           <>
             <article className="growth-letter">
-              <span className="eyebrow">
-                {l.generation === "ai"
-                  ? "A LETTER FROM KKURO"
-                  : "YOUR WORDS, TOGETHER"}
-              </span>
-              <h2>조금씩 쌓인 너의 이야기</h2>
+              <img className="letter-mascot" src="/kkuro.svg" alt="" />
+              <p className="letter-to">To. {nickname}</p>
               {blocks.map((b, index) => (
                 <section className="letter-block" key={b.id}>
                   {b.sourceStatus === "unavailable" ? (
@@ -240,6 +256,11 @@ export function LetterPage({ letterId }: { letterId: string }) {
                     </p>
                   ) : (
                     <>
+                      {b.questions?.map((q: string) => (
+                        <p className="letter-question" key={q}>
+                          꾸로의 질문 · {q}
+                        </p>
+                      ))}
                       {editing ? (
                         <label>
                           편지 {index + 1}번째 문단
@@ -295,6 +316,13 @@ export function LetterPage({ letterId }: { letterId: string }) {
                   )}
                 </section>
               ))}
+              <p className="letter-sign">
+                {new Date(l.createdAt ?? Date.now()).toLocaleDateString(
+                  "ko-KR",
+                  { year: "numeric", month: "long", day: "numeric" },
+                )}{" "}
+                - 꾸로
+              </p>
             </article>
             <div className="button-row">
               <Button secondary onClick={() => setEditing(!editing)}>
@@ -356,6 +384,9 @@ export function EvidencePage({ evidenceId }: { evidenceId: string }) {
               <p className="notice">
                 이야기를 쓴 뒤 원본이 바뀌었어요. 아래 내용은 현재 원본이에요.
               </p>
+            )}
+            {data.question && (
+              <p className="letter-question">꾸로의 질문 · {data.question}</p>
             )}
             <p className="preserve-lines">{s.text ?? s.caption ?? s.role}</p>
             {s.kind === "letter" &&

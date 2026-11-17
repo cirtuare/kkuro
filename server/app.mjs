@@ -66,7 +66,7 @@ export async function createApp(options = {}) {
     options.defer?.(task);
   };
   app.drain = () => Promise.all([...pending]);
-  const social = community(store, d);
+  const social = community(store, d, ai);
   const jobs = activity({
     store,
     d,
@@ -184,7 +184,32 @@ export async function createApp(options = {}) {
     );
     return { user: d.publicProfile(user.id) };
   }
-  function addUser(subject, nickname) {
+  const adjectives = [
+    "말랑한",
+    "포근한",
+    "씩씩한",
+    "반짝이는",
+    "느긋한",
+    "용감한",
+    "수줍은",
+    "엉뚱한",
+    "다정한",
+    "차분한",
+  ];
+  const animals = [
+    "고래",
+    "여우",
+    "수달",
+    "토끼",
+    "펭귄",
+    "고양이",
+    "다람쥐",
+    "부엉이",
+    "너구리",
+    "오리",
+  ];
+  const pick = (list) => list[randomBytes(1)[0] % list.length];
+  function addUser(subject, nickname = `${pick(adjectives)} ${pick(animals)}`) {
     const user = {
       id: id(),
       subject,
@@ -195,6 +220,7 @@ export async function createApp(options = {}) {
     db.prepare(
       "INSERT INTO users(id,subject,nickname,createdAt) VALUES(?,?,?,?)",
     ).run(user.id, subject, nickname, user.createdAt);
+    d.handleOf(user.id);
     return user;
   }
   api(
@@ -249,7 +275,9 @@ export async function createApp(options = {}) {
         fail(409, "ACCOUNT_EXISTS", "이미 가입한 계정이에요. 로그인해주세요.");
       const user = addUser(
         account.subject,
-        string(req.body.nickname, "이름", 40, 1),
+        req.body.nickname === undefined
+          ? undefined
+          : string(req.body.nickname, "이름", 40, 1),
       );
       reply.code(201);
       return session(user, reply);
@@ -285,7 +313,9 @@ export async function createApp(options = {}) {
       },
       true,
     );
-  api("GET", "/me", (req) => ({ user: req.user }));
+  api("GET", "/me", (req) => ({
+    user: { ...req.user, handle: d.handleOf(req.user.id) },
+  }));
   api("PATCH", "/me", (req) => {
     const p = req.body;
     const nickname =
@@ -342,6 +372,7 @@ export async function createApp(options = {}) {
       db.prepare("DELETE FROM shares WHERE ownerId=?").run(req.user.id);
       db.prepare("DELETE FROM previews WHERE ownerId=?").run(req.user.id);
       db.prepare("DELETE FROM sites WHERE ownerId=?").run(req.user.id);
+      db.prepare("DELETE FROM site_decor WHERE userId=?").run(req.user.id);
       db.prepare("DELETE FROM tags WHERE ownerId=?").run(req.user.id);
       db.prepare("DELETE FROM ai_usage WHERE userId=?").run(req.user.id);
       db.prepare("DELETE FROM ai_reservations WHERE userId=?").run(req.user.id);
@@ -819,6 +850,10 @@ export async function createApp(options = {}) {
     return {
       evidence: e.evidence,
       source: e.source ? d.sourceView(e.source, req.user) : null,
+      question:
+        e.source?.kind === "reflection_answer" && e.source.questionId
+          ? store.get(e.source.questionId)?.text
+          : undefined,
       capabilities: {
         canUse: e.sourceStatus !== "unavailable",
         canShare:
@@ -828,8 +863,15 @@ export async function createApp(options = {}) {
   });
   api("GET", "/me/site", (req) => {
     const s = d.site(req.user);
-    return { site: s, ...d.preview(s.sections, req.user) };
+    return {
+      site: s,
+      theme: d.themeOf(req.user.id),
+      ...d.preview(s.sections, req.user),
+    };
   });
+  api("PUT", "/me/site/theme", (req) => ({
+    theme: d.setTheme(req.user.id, req.body ?? {}),
+  }));
   api("GET", "/me/site-drafts", (req) =>
     page(
       store
@@ -969,6 +1011,7 @@ export async function createApp(options = {}) {
           snapshotVersion: s.version,
           createdAt: now(),
           profile: { nickname: req.user.nickname, bio: req.user.bio },
+          theme: d.themeOf(req.user.id),
         }),
       );
       db.prepare("DELETE FROM previews WHERE token=?").run(
@@ -1012,6 +1055,7 @@ export async function createApp(options = {}) {
       profile: snapshot.profile ?? { nickname: owner.nickname, bio: owner.bio },
       sections: d.preview(snapshot.sections, owner, true).renderedSections,
       snapshotVersion: snapshot.snapshotVersion,
+      theme: snapshot.theme?.color ? snapshot.theme : d.DEFAULT_THEME,
     };
   }
   api("GET", "/sites/:token", (req) => shared(req.params.token), true);

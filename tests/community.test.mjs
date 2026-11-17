@@ -452,8 +452,9 @@ test("community: human DM deduplicates retries, read position never retreats, ca
     403,
   );
   assert.equal(
-    (await call("GET", "/users?q=alice", undefined, bob.cookie)).json().items
-      .length,
+    (
+      await call("GET", `/users?q=${alice.handle}`, undefined, bob.cookie)
+    ).json().items.length,
     0,
   );
   assert.equal(
@@ -468,5 +469,132 @@ test("community: human DM deduplicates retries, read position never retreats, ca
       .json()
       .items.find((m) => m.recordId === r.id).record,
     null,
+  );
+});
+
+test("kkuro DM replies via AI once per message, falls back to fixed text on AI failure", async (t) => {
+  let fail = false;
+  const seen = [];
+  const { call, user } = await setup(t, {
+    ai: {
+      enabled: true,
+      model: "test/model",
+      chat: async (h) => {
+        seen.push(h);
+        if (fail) throw Error("down");
+        return "어떤 선택을 했어?";
+      },
+    },
+  });
+  const alice = await user("alice");
+  const url = `/conversations/kkuro-${alice.id}/messages`;
+  const body = { clientMessageId: randomUUID(), text: "오늘 발표했어" };
+  await call("POST", url, body, alice.cookie);
+  await call("POST", url, body, alice.cookie); // replay: no second AI call
+  assert.equal(seen.length, 1);
+  assert.deepEqual(seen[0], [{ role: "user", text: "오늘 발표했어" }]);
+  fail = true;
+  await call(
+    "POST",
+    url,
+    { clientMessageId: randomUUID(), text: "또 있어" },
+    alice.cookie,
+  );
+  const texts = (await call("GET", url, undefined, alice.cookie))
+    .json()
+    .items.filter((m) => m.sender === "kkuro")
+    .map((m) => m.text);
+  assert.equal(texts.length, 2);
+  assert.ok(texts.includes("어떤 선택을 했어?"));
+  assert.ok(texts.some((x) => x.startsWith("들려줘서 고마워")));
+});
+
+test("signup without nickname gets a random nickname and @id; users are found only by exact @id", async (t) => {
+  const { call, user } = await setup(t);
+  const alice = await user("alice");
+  const r = await call("POST", "/auth/signup", { accountProof: "elsewhere" });
+  assert.equal(r.statusCode, 201, r.body);
+  const anon = r.json().user;
+  assert.match(anon.handle, /^[a-z0-9]{8}$/);
+  assert.match(anon.nickname, /^\S+ \S+$/);
+  const find = async (q) =>
+    (
+      await call(
+        "GET",
+        `/users?q=${encodeURIComponent(q)}`,
+        undefined,
+        alice.cookie,
+      )
+    ).json().items;
+  assert.deepEqual(
+    (await find("@" + anon.handle.toUpperCase())).map((u) => u.id),
+    [anon.id],
+  );
+  assert.equal((await find(anon.handle.slice(0, 4))).length, 0);
+  assert.equal((await find(anon.nickname)).length, 0);
+  assert.equal((await find(alice.handle)).length, 0, "cannot find yourself");
+});
+
+test("community: one tag invite reaches every tagged record and past collaborators can be found again", async (t) => {
+  const { call, user, record } = await setup(t);
+  const alice = await user("alice"),
+    bob = await user("bob"),
+    outsider = await user("elsewhere");
+  const tag = (
+    await call("POST", "/tags", { name: "동아리" }, alice.cookie)
+  ).json().tag;
+  const first = await record(alice, { tagIds: [tag.id] }),
+    second = await record(alice, { tagIds: [tag.id] }),
+    untagged = await record(alice, {});
+  assert.deepEqual(
+    (await call("GET", "/me/collaborators", undefined, alice.cookie)).json()
+      .items,
+    [],
+  );
+  const bulk = await call(
+    "POST",
+    `/tags/${tag.id}/collaborations`,
+    { userIds: [bob.id] },
+    alice.cookie,
+  );
+  assert.equal(bulk.statusCode, 201, bulk.body);
+  assert.equal(bulk.json().records, 2);
+  const pending = (
+    await call("GET", "/me/collaborations", undefined, bob.cookie)
+  ).json().items;
+  assert.deepEqual(
+    pending.map((c) => c.recordId).sort(),
+    [first.id, second.id].sort(),
+  );
+  assert.ok(!pending.some((c) => c.recordId === untagged.id));
+  assert.equal(
+    (
+      await call(
+        "POST",
+        `/tags/${tag.id}/collaborations`,
+        { userIds: [bob.id] },
+        outsider.cookie,
+      )
+    ).statusCode,
+    404,
+  );
+  const mine = (
+    await call("GET", "/me/collaborators", undefined, alice.cookie)
+  ).json().items;
+  assert.deepEqual(
+    mine.map((u) => u.id),
+    [bob.id],
+  );
+  const theirs = (
+    await call("GET", "/me/collaborators", undefined, bob.cookie)
+  ).json().items;
+  assert.deepEqual(
+    theirs.map((u) => u.id),
+    [alice.id],
+  );
+  assert.deepEqual(
+    (await call("GET", "/me/collaborators", undefined, outsider.cookie)).json()
+      .items,
+    [],
   );
 });

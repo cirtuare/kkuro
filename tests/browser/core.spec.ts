@@ -38,9 +38,7 @@ test("AI reflection is explicitly selected and provider failure leaves manual re
   });
   await page.goto(`/messages?record=${recordId}`);
   await expect(
-    page.getByText(
-      "이 기록의 글과 활동일을 AI에 보내 나에게 맞는 질문 3개를 만들어요.",
-    ),
+    page.getByText(/이 기록의 글과 활동일이 AI에 전송돼요/),
   ).toBeVisible();
   expect(attempts).toBe(0);
   await page.getByRole("button", { name: "AI 질문으로 돌아보기" }).click();
@@ -65,7 +63,7 @@ test("photo → reflection → saved website → revocable public share, desktop
     page.getByRole("heading", { name: "꾸로", exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByRole("heading", { name: "질문지를 고치니, 대답이 달라졌다." }),
+    page.getByRole("img", { name: "질문지를 고치니, 대답이 달라졌다." }),
   ).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
   await expect
@@ -89,7 +87,7 @@ test("photo → reflection → saved website → revocable public share, desktop
   await expect(
     page.getByRole("heading", { name: "기록 상세", exact: true }),
   ).toBeVisible();
-  await page.getByRole("button", { name: /이 순간, 같이 돌아볼까/ }).click();
+  await page.getByRole("button", { name: "꾸로와 돌아보기" }).click();
   await page.getByRole("button", { name: "이 기록 돌아보기" }).click();
   for (const text of [
     "나는 친구와 인터뷰 질문을 읽어봤어.",
@@ -121,7 +119,7 @@ test("photo → reflection → saved website → revocable public share, desktop
   await expect(page).toHaveURL(/\/site\/edit\//);
   await page.getByRole("button", { name: "초안에 반영", exact: true }).click();
   await expect(
-    page.getByText("초안에 반영했어요.", { exact: true }),
+    page.getByText(/초안에 반영했어요/),
   ).toBeVisible();
   await page.screenshot({
     path: "design/screenshots/editor-desktop.png",
@@ -173,7 +171,7 @@ test("photo → reflection → saved website → revocable public share, desktop
     page.getByRole("heading", { name: "꾸로", exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByRole("heading", { name: "함께 질문을 바꾼 날", exact: true }),
+    page.getByRole("img", { name: "함께 질문을 바꾼 날", exact: true }),
   ).toBeVisible();
   await page.screenshot({
     path: "design/screenshots/feed-mobile.png",

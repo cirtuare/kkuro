@@ -1,7 +1,8 @@
 import { now } from "./store.mjs";
+import { withAiBudget } from "./ai-budget.mjs";
 import { fail, string, ids, choice, page, uuid } from "./validation.mjs";
 
-export function community(store, d) {
+export function community(store, d, ai) {
   const { db } = store;
   const put = (kind, key, user, body) => {
     const old = store.get(key);
@@ -94,7 +95,8 @@ export function community(store, d) {
         "CONTACT_BLOCKED",
         "차단되었거나 탈퇴한 사용자에게 보낼 수 없어요.",
       );
-    return store.transaction(() => {
+    let fresh = false;
+    const out = store.transaction(() => {
       const scope = `${key}:${user.id}`;
       const payload = JSON.stringify({ text, recordId });
       const old = db
@@ -118,6 +120,7 @@ export function community(store, d) {
         recordId,
         clientMessageId: clientId,
       });
+      fresh = true;
       if (c.kind === "human") {
         const recipient = c.memberIds.find((x) => x !== user.id);
         jobs.notify({
@@ -128,14 +131,6 @@ export function community(store, d) {
           targetType: "conversation",
           targetId: key,
         });
-      } else {
-        d.message(user, {
-          conversationId: key,
-          sender: "kkuro",
-          kindOfMessage: "text",
-          text: "들려줘서 고마워. 아래에서 기록을 골라 같이 돌아보자. 네가 한 일과 그때의 선택을 하나씩 남길 수 있어.",
-          causeMessageId: m.id,
-        });
       }
       db.prepare("INSERT INTO message_keys VALUES(?,?,?,?)").run(
         scope,
@@ -145,6 +140,37 @@ export function community(store, d) {
       );
       return { message: messageView(m, user) };
     });
+    return fresh && c.kind === "kkuro" ? { ...out, fresh } : out;
+  }
+  const FALLBACK =
+    "들려줘서 고마워. 아래에서 기록을 골라 같이 돌아보자. 네가 한 일과 그때의 선택을 하나씩 남길 수 있어.";
+  async function kkuroReply(user, key, cause) {
+    let text = FALLBACK;
+    if (ai?.enabled)
+      try {
+        const history = messages(key, user)
+          .filter((m) => !m.cancelled && m.text)
+          .slice(-10)
+          .map((m) => ({
+            role: m.sender === "kkuro" ? "kkuro" : "user",
+            text: m.text.slice(0, 1000),
+          }));
+        text = await withAiBudget(store, user, () => ai.chat(history), {
+          scope: "chat:",
+          limit: 30,
+        });
+      } catch {
+        // ponytail: any AI failure (budget, timeout, bad output) falls back to the fixed reply
+      }
+    store.transaction(() =>
+      d.message(user, {
+        conversationId: key,
+        sender: "kkuro",
+        kindOfMessage: "text",
+        text,
+        causeMessageId: cause.id,
+      }),
+    );
   }
   function reactions(recordId, user) {
     const rows = store
@@ -212,27 +238,63 @@ export function community(store, d) {
   }
   function install(api, jobs, sourceList) {
     api("GET", "/users", (req) => {
-      const q = string(req.query.q, "닉네임", 100, 1).toLocaleLowerCase();
-      return page(
-        db
-          .prepare("SELECT id,nickname,createdAt FROM users")
-          .all()
-          .filter(
-            (u) =>
-              u.id !== req.user.id &&
-              d.activeUser(u.id) &&
-              !d.blocked(u.id, req.user.id) &&
-              u.nickname.toLocaleLowerCase().includes(q),
-          )
-          .map((u) => ({
+      // exact @id match only: no browsing or partial-name search of other users
+      const q = string(req.query.q, "아이디", 100, 1)
+        .toLocaleLowerCase()
+        .replace(/^@/, "");
+      const found = db
+        .prepare(
+          "SELECT u.id,u.nickname,u.createdAt FROM handles h JOIN users u ON u.id=h.userId WHERE h.handle=?",
+        )
+        .all(q)
+        .filter(
+          (u) =>
+            u.id !== req.user.id &&
+            d.activeUser(u.id) &&
+            !d.blocked(u.id, req.user.id),
+        )
+        .map((u) => {
+          const p = d.publicProfile(u.id);
+          return {
             id: u.id,
             nickname: u.nickname,
+            handle: p.handle,
             createdAt: u.createdAt,
-            profileImageUrl: d.publicProfile(u.id).profileImageUrl,
-          })),
-        req.query,
-      );
+            profileImageUrl: p.profileImageUrl,
+          };
+        });
+      return page(found, req.query);
     });
+    // 초대 한 건: 이미 대기·수락 중이면 그대로 돌려준다
+    function invite(source, key, user, notify = true) {
+      const previous = store.get(`collab:${source.id}:${key}`);
+      if (previous && ["pending", "accepted"].includes(previous.status))
+        return previous;
+      const c = put(
+        "collaboration",
+        `collab:${source.id}:${key}`,
+        { id: key },
+        {
+          recordId: source.id,
+          userId: key,
+          inviterId: user.id,
+          status: "pending",
+          requestedAt: now(),
+          acceptedAt: null,
+          leftAt: null,
+        },
+      );
+      if (notify)
+        jobs.notify({
+          eventId: `${c.id}:${c.updatedAt}`,
+          actorId: user.id,
+          recipientUserId: key,
+          kind: "collaboration",
+          targetType: "record",
+          targetId: source.id,
+        });
+      return c;
+    }
     api("POST", "/records/:id/collaborations", (req, reply) =>
       store.transaction(() => {
         const source = d.own(req.params.id, req.user, "record");
@@ -240,38 +302,71 @@ export function community(store, d) {
         if (!targets.length)
           fail(422, "INVALID_INPUT", "함께한 사람을 선택해주세요.");
         for (const key of targets) userExists(key, req.user);
-        const collaborations = targets.map((key) => {
-          const previous = store.get(`collab:${source.id}:${key}`);
-          if (previous && ["pending", "accepted"].includes(previous.status))
-            return previous;
-          const c = put(
-            "collaboration",
-            `collab:${source.id}:${key}`,
-            { id: key },
-            {
-              recordId: source.id,
-              userId: key,
-              inviterId: req.user.id,
-              status: "pending",
-              requestedAt: now(),
-              acceptedAt: null,
-              leftAt: null,
-            },
-          );
-          jobs.notify({
-            eventId: `${c.id}:${c.updatedAt}`,
-            actorId: req.user.id,
-            recipientUserId: key,
-            kind: "collaboration",
-            targetType: "record",
-            targetId: source.id,
-          });
-          return c;
-        });
+        const collaborations = targets.map((key) =>
+          invite(source, key, req.user),
+        );
         reply.code(201);
         return { collaborations };
       }),
     );
+    // 같은 프로젝트 태그가 달린 내 기록 모두에 한 번에 초대 (알림은 사람당 한 번)
+    api("POST", "/tags/:id/collaborations", (req, reply) =>
+      store.transaction(() => {
+        const tag = db
+          .prepare("SELECT id,name FROM tags WHERE id=? AND ownerId=?")
+          .get(req.params.id, req.user.id);
+        if (!tag) fail(404, "NOT_FOUND", "프로젝트 태그를 찾을 수 없어요.");
+        const targets = ids(req.body.userIds, "함께한 사람", 20);
+        if (!targets.length)
+          fail(422, "INVALID_INPUT", "함께한 사람을 선택해주세요.");
+        for (const key of targets) userExists(key, req.user);
+        const records = store
+          .list("record")
+          .filter(
+            (r) =>
+              r.ownerId === req.user.id &&
+              !r.deletedAt &&
+              (r.tagIds ?? []).includes(tag.id),
+          );
+        records.forEach((r, i) =>
+          targets.forEach((key) => invite(r, key, req.user, i === 0)),
+        );
+        reply.code(201);
+        return { tag, records: records.length };
+      }),
+    );
+    // 내가 초대했거나 나를 초대한 적 있는 사람 (이름 검색 없이 다시 찾기)
+    api("GET", "/me/collaborators", (req) => {
+      const seen = new Map();
+      for (const c of store
+        .list("collaboration")
+        .sort((a, b) =>
+          (b.requestedAt ?? "").localeCompare(a.requestedAt ?? ""),
+        )) {
+        const other =
+          c.inviterId === req.user.id
+            ? c.userId
+            : c.userId === req.user.id
+              ? c.inviterId
+              : null;
+        if (
+          !other ||
+          other === req.user.id ||
+          seen.has(other) ||
+          !d.activeUser(other) ||
+          d.blocked(other, req.user.id)
+        )
+          continue;
+        const p = d.publicProfile(other);
+        seen.set(other, {
+          id: other,
+          nickname: p.nickname,
+          handle: p.handle,
+          profileImageUrl: p.profileImageUrl,
+        });
+      }
+      return { items: [...seen.values()].slice(0, 12) };
+    });
     api("GET", "/me/collaborations", (req) => {
       if (req.query.status)
         choice(
@@ -454,9 +549,11 @@ export function community(store, d) {
       ...page(messages(req.params.id, req.user), req.query, "sequence"),
       conversation: conversation(req.params.id, req.user),
     }));
-    api("POST", "/conversations/:id/messages", (req, reply) => {
+    api("POST", "/conversations/:id/messages", async (req, reply) => {
       reply.code(201);
-      return send(req.user, req.params.id, req.body, jobs);
+      const { fresh, ...out } = send(req.user, req.params.id, req.body, jobs);
+      if (fresh) await kkuroReply(req.user, req.params.id, out.message);
+      return out;
     });
     api("PUT", "/conversations/:id/read", (req) => {
       conversation(req.params.id, req.user);

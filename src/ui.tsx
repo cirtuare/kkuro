@@ -86,6 +86,30 @@ export function usePaged<T = any>(path: string) {
   }
   return { data, error: error || moreError, reload, more, busy };
 }
+export type Sticker = { e: string; x: number; y: number };
+export type Theme = { color: string; stickers: Sticker[] };
+export const DEFAULT_THEME: Theme = { color: "#2b52a3", stickers: [] };
+const rgb = (h: string) =>
+  [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+const hex = (c: number[]) =>
+  "#" + c.map((v) => v.toString(16).padStart(2, "0")).join("");
+const luminance = (c: number[]) => {
+  const [r, g, b] = c.map((v) => {
+    v /= 255;
+    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+// Any picked color works: darken it until white text on it is readable (>=4.5:1), tint it for backgrounds.
+export const themeStyle = (t?: Theme) => {
+  let c = rgb(t?.color ?? DEFAULT_THEME.color);
+  const tint = c.map((v) => Math.round(v + (255 - v) * 0.72));
+  while (luminance(c) > 0.18) c = c.map((v) => Math.round(v * 0.92));
+  return {
+    "--primary": hex(c),
+    "--secondary": hex(tint),
+  } as React.CSSProperties;
+};
 export function Icon({ name, size = 22 }: { name: string; size?: number }) {
   const paths: Record<string, ReactNode> = {
     home: (
@@ -109,7 +133,40 @@ export function Icon({ name, size = 22 }: { name: string; size?: number }) {
       </>
     ),
     chat: <path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z" />,
+    bell: (
+      <>
+        <path d="M6 17v-6a6 6 0 0 1 12 0v6l2 2H4Z" />
+        <path d="M10 21h4" />
+      </>
+    ),
+    send: <path d="M21 3 3 10l7 3 3 8ZM10 13l11-10" />,
+    // 톱니바퀴: 이전 아이콘은 해(sun)처럼 보여 설정으로 인식되지 않았다 (UT U2)
+    settings: (
+      <>
+        <circle cx="12" cy="12" r="3" />
+        <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
+      </>
+    ),
+    // 꾸로와 돌아보기 전용: 쪽지(send)와 같은 아이콘을 쓰면 헷갈린다 (UT U3)
+    spark: (
+      <path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8ZM19 16l.7 2.3L22 19l-2.3.7L19 22l-.7-2.3L16 19l2.3-.7Z" />
+    ),
+    sliders: (
+      <>
+        <path d="M4 7h10M18 7h2M4 17h2M10 17h10" />
+        <circle cx="16" cy="7" r="2" />
+        <circle cx="8" cy="17" r="2" />
+      </>
+    ),
     plus: <path d="M12 4v16M4 12h16" />,
+    palette: (
+      <>
+        <path d="M12 3a9 9 0 1 0 0 18c1.5 0 2-1 1.5-2s0-2 1.5-2h2a4 4 0 0 0 4-4c0-5-4.5-10-9-10Z" />
+        <circle cx="8" cy="11" r="1" />
+        <circle cx="12" cy="7" r="1" />
+        <circle cx="16" cy="10" r="1" />
+      </>
+    ),
     back: <path d="m15 5-7 7 7 7" />,
     arrow: <path d="M4 12h16m-6-6 6 6-6 6" />,
     check: <path d="m5 12 4 4L19 6" />,
@@ -138,6 +195,13 @@ export function Icon({ name, size = 22 }: { name: string; size?: number }) {
       </>
     ),
     close: <path d="m5 5 14 14M5 19 19 5" />,
+    trash: <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />,
+    mail: (
+      <>
+        <rect x="3" y="5" width="18" height="14" rx="3" />
+        <path d="m4 7 8 6 8-6" />
+      </>
+    ),
   };
   return (
     <svg
@@ -153,6 +217,61 @@ export function Icon({ name, size = 22 }: { name: string; size?: number }) {
     >
       {paths[name] ?? paths.plus}
     </svg>
+  );
+}
+export function Segmented({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: { value: string; label: string }[];
+  onChange: (v: string) => void;
+}) {
+  return (
+    <div className="field">
+      <span className="field-label">{label}</span>
+      <div className="segmented" role="radiogroup" aria-label={label}>
+        {options.map((o) => (
+          <button
+            type="button"
+            role="radio"
+            aria-checked={value === o.value}
+            key={o.value}
+            onClick={() => onChange(o.value)}
+          >
+            {o.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+export function Sheet({
+  onClose,
+  children,
+}: {
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [onClose]);
+  return (
+    <div className="sheet-backdrop" onClick={onClose}>
+      <div
+        className="sheet"
+        role="dialog"
+        aria-modal="true"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {children}
+      </div>
+    </div>
   );
 }
 export function Button({
@@ -204,6 +323,41 @@ export function Empty({
       <p>{children}</p>
       {action}
     </div>
+  );
+}
+// 웹사이트 만들기: 글 쓰기 → 미리보기 → 저장 → 공유 링크 (UT U5)
+export const SITE_STEPS = ["글 쓰기", "미리보기", "저장", "공유 링크"];
+export function Steps({ current }: { current: number }) {
+  return (
+    <ol className="steps" aria-label="웹사이트 만들기 단계">
+      {SITE_STEPS.map((label, i) => (
+        <li
+          key={label}
+          className={i === current ? "current" : i < current ? "done" : ""}
+          aria-current={i === current ? "step" : undefined}
+        >
+          <b>{i + 1}</b>
+          {label}
+        </li>
+      ))}
+    </ol>
+  );
+}
+// 아이콘 옆에 글자를 붙인 헤더·카드 버튼 (UT U2·U3)
+export function LabeledIcon({
+  icon,
+  label,
+  onClick,
+}: {
+  icon: string;
+  label: string;
+  onClick: () => void;
+}) {
+  return (
+    <button className="icon-button labeled" onClick={onClick}>
+      <Icon name={icon} size={20} />
+      <span>{label}</span>
+    </button>
   );
 }
 export function Loading() {

@@ -23,11 +23,17 @@ import {
   useLoad,
   usePaged,
   Icon,
+  Segmented,
+  DEFAULT_THEME,
+  themeStyle,
+  type Theme,
   Button,
   ErrorBox,
   Empty,
   Loading,
   Header,
+  Steps,
+  LabeledIcon,
   sourceTitle,
   dateLabel,
 } from "./ui";
@@ -99,7 +105,7 @@ function Login({ onLogin }: { onLogin: (u: User | null) => void }) {
           const intent = JSON.parse(closing);
           if (Date.now() - intent.at > 10 * 60000)
             throw Error(
-              "탈퇴 확인 시간이 지났어요. 마이페이지에서 다시 시작해주세요.",
+              "탈퇴 확인 시간이 지났어요. 설정에서 다시 시작해주세요.",
             );
           await api("/me", "DELETE", { accountProof, confirm: true });
           onLogin(null);
@@ -111,15 +117,8 @@ function Login({ onLogin }: { onLogin: (u: User | null) => void }) {
         } catch (err) {
           if (!(err instanceof ApiError) || err.code !== "ACCOUNT_NOT_FOUND")
             throw err;
-          const name =
-            data.user?.user_metadata?.full_name ??
-            data.user?.user_metadata?.name;
           result = await api("/auth/signup", "POST", {
             accountProof,
-            nickname:
-              typeof name === "string"
-                ? name.trim().slice(0, 40) || "꾸로 친구"
-                : "꾸로 친구",
           });
         }
         onLogin(result.user);
@@ -173,7 +172,6 @@ function Login({ onLogin }: { onLogin: (u: User | null) => void }) {
           꾸로<span>KKURO</span>
         </a>
         <div>
-          <span className="eyebrow">우리의 순간, 나의 이야기</span>
           <h1>
             작은 기록이 모여,
             <br />
@@ -192,7 +190,6 @@ function Login({ onLogin }: { onLogin: (u: User | null) => void }) {
           className="login-mascot"
           alt="기록을 함께 돌아보는 친구 꾸로"
         />
-        <span className="login-footer">기록 · 회고 · 나의 웹사이트</span>
       </section>
       <section className="login-form">
         <img src="/kkuro.svg" className="small-mascot" alt="" />
@@ -230,7 +227,28 @@ function Login({ onLogin }: { onLogin: (u: User | null) => void }) {
   );
 }
 
+function Fold({ fold, children }: { fold: boolean; children: ReactNode }) {
+  return fold ? (
+    <details className="manage">
+      <summary>
+        더 입력하기
+        <small>이야기 · 프로젝트 태그 · 활동일 · 관련 과정 기록</small>
+      </summary>
+      <div className="fold-body">{children}</div>
+    </details>
+  ) : (
+    <>{children}</>
+  );
+}
 function SourceCard({ source }: { source: Source }) {
+  const open = () =>
+    go(`/${source.kind === "artifact" ? "artifacts" : "records"}/${source.id}`);
+  const photo = source.assets?.find((a) => a.mimeType.startsWith("image/"));
+  const title = sourceTitle(source);
+  const body = source.caption?.includes("\n")
+    ? source.caption.split("\n").slice(1).join("\n")
+    : "";
+  const nickname = source.author?.nickname ?? "나의 기록";
   return (
     <article className="record-card">
       <div className="record-meta">
@@ -238,65 +256,55 @@ function SourceCard({ source }: { source: Source }) {
           {source.author?.profileImageUrl ? (
             <img src={source.author.profileImageUrl} alt="" />
           ) : (
-            (source.author?.nickname.slice(0, 1) ?? "나")
+            nickname.slice(0, 1)
           )}
         </span>
-        <div>
-          <strong>{source.author?.nickname ?? "나의 기록"}</strong>
-          <span>
-            {dateLabel(source.activityDate)} ·{" "}
-            {source.visibility === "participants" ? "참여자 공개" : "나만 보기"}
-          </span>
-        </div>
-        <button
-          className="icon-button"
-          onClick={() =>
-            go(
-              `/${source.kind === "artifact" ? "artifacts" : "records"}/${source.id}`,
-            )
-          }
-          aria-label={`${sourceTitle(source)} 자세히 보기`}
-        >
-          <Icon name="arrow" size={18} />
-        </button>
+        <strong>{nickname}</strong>
+        <span>
+          {dateLabel(source.activityDate)}
+          {source.visibility === "participants"
+            ? " · 참여자와 함께 보기"
+            : " · 나만 보기"}
+        </span>
       </div>
       <button
         className="record-open"
-        onClick={() =>
-          go(
-            `/${source.kind === "artifact" ? "artifacts" : "records"}/${source.id}`,
-          )
-        }
+        onClick={open}
+        aria-label={`${title} 열기`}
       >
-        {source.assets?.find((a) => a.mimeType.startsWith("image/")) ? (
-          <img
-            className="record-photo"
-            src={
-              source.assets.find((a) => a.mimeType.startsWith("image/"))!.url
-            }
-            alt={sourceTitle(source)}
-          />
+        {photo ? (
+          <img className="record-photo" src={photo.url} alt={title} />
         ) : (
           <div className="artifact-cover">
             <span>PROJECT / ARCHIVE</span>
-            <h2>{sourceTitle(source)}</h2>
+            <h2>{title}</h2>
             <Icon name="link" size={32} />
           </div>
         )}
-        <h2>{sourceTitle(source)}</h2>
       </button>
-      {source.caption?.includes("\n") && (
-        <p className="record-copy">
-          {source.caption.split("\n").slice(1).join("\n")}
-        </p>
-      )}
-      <div className="tag-row">
-        {source.tags?.map((t) => (
-          <span className="tag" key={t.id}>
-            #{t.name}
-          </span>
-        ))}
+      <div className="post-actions">
+        <LabeledIcon icon="chat" label="댓글·반응" onClick={open} />
+        {source.kind !== "artifact" && (
+          <LabeledIcon
+            icon="spark"
+            label="꾸로와 돌아보기"
+            onClick={() => go(`/messages?record=${source.id}`)}
+          />
+        )}
       </div>
+      <p className="record-copy">
+        <strong className="record-title">{title}</strong>
+        {body}
+      </p>
+      {!!source.tags?.length && (
+        <div className="tag-row">
+          {source.tags.map((t) => (
+            <span className="tag" key={t.id}>
+              #{t.name}
+            </span>
+          ))}
+        </div>
+      )}
     </article>
   );
 }
@@ -307,7 +315,6 @@ function Feed() {
     items: Source[];
     nextCursor: string | null;
   }>(`/feed${tagId ? "?tagIds=" + encodeURIComponent(tagId) : ""}`);
-  const [scope, setScope] = useState("mine");
   const [extra, setExtra] = useState<Source[]>([]);
   const [cursor, setCursor] = useState<string | null | undefined>();
   const [moreError, setMoreError] = useState("");
@@ -322,66 +329,45 @@ function Feed() {
       setMoreError((e as Error).message);
     }
   }
-  const all = [...(data?.items ?? []), ...extra];
-  const shown = all;
+  function pick(id: string) {
+    setTagId(id);
+    setExtra([]);
+    setCursor(undefined);
+  }
+  const shown = [...(data?.items ?? []), ...extra];
   return (
     <>
       <Header title="꾸로">
-        <button className="text-button" onClick={() => go("/notifications")}>
-          알림
-        </button>
-        <button
-          className="icon-button"
-          aria-label="DM 목록 열기"
-          onClick={() => go("/inbox")}
-        >
-          <Icon name="chat" />
-        </button>
+        <div className="header-actions">
+          <LabeledIcon
+            icon="bell"
+            label="알림"
+            onClick={() => go("/notifications")}
+          />
+          <LabeledIcon icon="send" label="쪽지" onClick={() => go("/inbox")} />
+        </div>
       </Header>
       <main className="page-content feed">
-        <div className="segmented">
-          <button
-            className={scope === "mine" ? "active" : ""}
-            onClick={() => {
-              setScope("mine");
-              setTagId("");
-              setExtra([]);
-              setCursor(undefined);
-            }}
-          >
-            나의 기록
-          </button>
-          <button
-            className={scope === "tag" ? "active" : ""}
-            onClick={() => setScope("tag")}
-          >
-            프로젝트 태그
-          </button>
+        <div
+          className="chips tag-chips"
+          role="group"
+          aria-label="프로젝트 태그"
+        >
+          {[{ id: "", name: "전체" }, ...(projectTags?.items ?? [])].map(
+            (t: Tag) => (
+              <button
+                key={t.id}
+                className={`chip ${tagId === t.id ? "active" : ""}`}
+                aria-pressed={tagId === t.id}
+                onClick={() => pick(t.id)}
+              >
+                {t.name}
+              </button>
+            ),
+          )}
         </div>
-        {scope === "tag" && (
-          <label className="tag-filter">
-            프로젝트 태그
-            <select
-              value={tagId}
-              onChange={(e) => {
-                setTagId(e.target.value);
-                setExtra([]);
-                setCursor(undefined);
-              }}
-            >
-              <option value="">전체 프로젝트</option>
-              {projectTags?.items.map((t: Tag) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        <button className="write-prompt" onClick={() => go("/records/new")}>
-          <Icon name="plus" />
-          <span>오늘의 순간을 남겨볼까?</span>
-          <Icon name="arrow" size={18} />
+        <button className="quick-post" onClick={() => go("/records/new")}>
+          <Icon name="plus" /> 오늘의 순간을 남겨볼까?
         </button>
         <ErrorBox message={error || moreError} />
         {error && (
@@ -403,17 +389,6 @@ function Feed() {
             기록 더 보기
           </Button>
         )}
-        <button className="reflection-banner" onClick={() => go("/messages")}>
-          <img src="/kkuro.svg" alt="" />
-          <span>
-            <strong>그 순간의 이야기가 궁금해</strong>
-            <small>꾸로와 이야기하며 나의 역할을 찾아봐.</small>
-          </span>
-          <Icon name="arrow" size={18} />
-        </button>
-        <p className="quiet-footer">
-          지나온 순간이, 나를 설명하는 힘이 되도록.
-        </p>
       </main>
     </>
   );
@@ -607,6 +582,10 @@ function SourceForm({
           )}
           {kind === "artifact" && (
             <>
+              <p className="helper">
+                기록은 과정을 남기는 곳이고, 결과물은 그 결과로 나온 파일·링크를
+                모아두는 곳이에요.
+              </p>
               <label>
                 제목
                 <input
@@ -618,7 +597,9 @@ function SourceForm({
                 />
               </label>
               <label>
-                결과물 링크 <span className="optional">선택</span>
+                <span className="label-line">
+                  결과물 링크 <span className="optional">선택</span>
+                </span>
                 <input
                   type="url"
                   value={link}
@@ -628,105 +609,115 @@ function SourceForm({
               </label>
             </>
           )}
-          <label>
-            {kind === "record" ? "한 줄 이야기" : "결과물 이야기"}{" "}
-            <span className="optional">선택</span>
-            <textarea
-              value={caption}
-              onChange={(e) => setCaption(e.target.value)}
-              placeholder="어떤 순간이었어? 짧게 적어도 괜찮아."
-              rows={4}
-              maxLength={5000}
-            />
-          </label>
-          <fieldset>
-            <legend>프로젝트 태그</legend>
-            <div className="tag-row">
-              {tags?.items.map((t) => (
-                <button
-                  type="button"
-                  className={`tag toggle ${tagIds.includes(t.id) ? "selected" : ""}`}
-                  aria-pressed={tagIds.includes(t.id)}
-                  key={t.id}
-                  onClick={() =>
-                    setTagIds((x) =>
-                      x.includes(t.id)
-                        ? x.filter((i) => i !== t.id)
-                        : [...x, t.id],
-                    )
-                  }
-                >
-                  #{t.name}
-                </button>
-              ))}
-            </div>
-            <div className="inline-input">
-              <input
-                aria-label="새 프로젝트 태그"
-                value={tagName}
-                onChange={(e) => setTagName(e.target.value)}
-                placeholder="새 프로젝트 이름"
-                maxLength={40}
-              />
-              <Button secondary onClick={addTag}>
-                추가
-              </Button>
-            </div>
-          </fieldset>
-          <div className="form-columns">
+          <Fold fold={kind === "artifact"}>
             <label>
-              활동일
-              <input
-                type="date"
-                value={activityDate}
-                onChange={(e) => setDate(e.target.value)}
-                required
+              {kind === "record" ? "한 줄 이야기" : "결과물 이야기"}{" "}
+              <span className="optional">선택</span>
+              <textarea
+                value={caption}
+                onChange={(e) => setCaption(e.target.value)}
+                placeholder={
+                  kind === "record"
+                    ? "어떤 순간이었어? 짧게 적어도 괜찮아."
+                    : "이 결과물을 짧게 소개해줘."
+                }
+                rows={4}
+                maxLength={5000}
               />
             </label>
-          </div>
-          <p className="helper">
-            기록은 나에게만 보여요. 웹사이트에서 골라 링크로 공유할 수 있어요.
-          </p>
-          <label>
-            공개 범위
-            <select
-              value={visibility}
-              onChange={(e) => setVisibility(e.target.value)}
-            >
-              <option value="private">나만 보기</option>
-              <option value="participants">수락한 참여자</option>
-            </select>
-          </label>
-          {kind === "artifact" && (
-            <fieldset className="check-list">
-              <legend>관련 과정 기록</legend>
-              {linkedRecords.data?.items.map((r) => (
-                <label key={r.id}>
-                  <input
-                    type="checkbox"
-                    checked={sourceRecordIds.includes(r.id)}
-                    onChange={(e) =>
-                      setSourceRecordIds(
-                        e.target.checked
-                          ? [...sourceRecordIds, r.id]
-                          : sourceRecordIds.filter((x) => x !== r.id),
+            <fieldset>
+              <legend>프로젝트 태그</legend>
+              <div className="tag-row">
+                {tags?.items.map((t) => (
+                  <button
+                    type="button"
+                    className={`tag toggle ${tagIds.includes(t.id) ? "selected" : ""}`}
+                    aria-pressed={tagIds.includes(t.id)}
+                    key={t.id}
+                    onClick={() =>
+                      setTagIds((x) =>
+                        x.includes(t.id)
+                          ? x.filter((i) => i !== t.id)
+                          : [...x, t.id],
                       )
                     }
-                  />
-                  {sourceTitle(r)}
-                </label>
-              ))}
-              {linkedRecords.data?.nextCursor && (
-                <Button secondary onClick={linkedRecords.more}>
-                  과정 기록 더 보기
+                  >
+                    #{t.name}
+                  </button>
+                ))}
+              </div>
+              <div className="inline-input">
+                <input
+                  aria-label="새 프로젝트 태그"
+                  value={tagName}
+                  onChange={(e) => setTagName(e.target.value)}
+                  placeholder="새 프로젝트 이름"
+                  maxLength={40}
+                />
+                <Button secondary onClick={addTag}>
+                  추가
                 </Button>
-              )}
-              <p className="helper">
-                연결한 기록의 수락 참여자가 참여자 공개 결과물을 함께 볼 수
-                있어요.
-              </p>
+              </div>
             </fieldset>
-          )}
+            <div className="form-columns">
+              <label>
+                활동일
+                <input
+                  type="date"
+                  value={activityDate}
+                  onChange={(e) => setDate(e.target.value)}
+                  required
+                />
+              </label>
+            </div>
+            {kind === "artifact" && (
+              <fieldset className="check-list">
+                <legend>관련 과정 기록</legend>
+                {linkedRecords.data?.items.map((r) => (
+                  <label key={r.id}>
+                    <input
+                      type="checkbox"
+                      checked={sourceRecordIds.includes(r.id)}
+                      onChange={(e) =>
+                        setSourceRecordIds(
+                          e.target.checked
+                            ? [...sourceRecordIds, r.id]
+                            : sourceRecordIds.filter((x) => x !== r.id),
+                        )
+                      }
+                    />
+                    {sourceTitle(r)}
+                  </label>
+                ))}
+                {linkedRecords.data?.nextCursor && (
+                  <Button secondary onClick={linkedRecords.more}>
+                    과정 기록 더 보기
+                  </Button>
+                )}
+                <p className="helper">
+                  연결한 기록의 수락 참여자가 참여자 공개 결과물을 함께 볼 수
+                  있어요.
+                </p>
+              </fieldset>
+            )}
+          </Fold>
+          {/* 공개 범위는 접지 않고, 고르는 즉시 누가 볼 수 있는지 문장으로 보여준다 (UT U11) */}
+          <div className="access-box">
+            <Segmented
+              label="누가 볼 수 있어요?"
+              value={visibility}
+              onChange={setVisibility}
+              options={[
+                { value: "private", label: "나만 보기" },
+                { value: "participants", label: "수락한 참여자" },
+              ]}
+            />
+            <p className="helper" role="status">
+              {visibility === "private"
+                ? "나만 볼 수 있어요. 웹사이트에서 골라 링크로 공유할 때만 다른 사람이 볼 수 있어요."
+                : "내가 초대해서 수락한 참여자도 볼 수 있어요. 그 밖의 사람에게는 보이지 않아요."}
+            </p>
+          </div>
           {kind === "artifact" && link && (
             <>
               <Button
@@ -822,80 +813,68 @@ function Detail({
                 user={user}
                 details={data}
                 reload={reload}
-              />
-              {s.url && (
-                <a
-                  className="button secondary"
-                  href={s.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  <Icon name="link" size={18} />
-                  결과물 원본 열기
-                </a>
-              )}
-              {s.assets
-                .filter((a) => a.mimeType === "application/pdf")
-                .map((a) => (
-                  <a className="button secondary" href={a.url} key={a.id}>
-                    {a.filename} 다운로드
-                  </a>
-                ))}
-              {s.ownerId === user.id && (
-                <div className="detail-actions">
-                  {kind === "record" && (
-                    <button
-                      className="reflection-banner"
-                      onClick={() => go(`/messages?record=${s.id}`)}
-                    >
-                      <img src="/kkuro.svg" alt="" />
-                      <span>
-                        <strong>이 순간, 같이 돌아볼까?</strong>
-                        <small>그때 내가 맡은 일을 이야기로 남겨봐.</small>
-                      </span>
-                      <Icon name="arrow" size={18} />
-                    </button>
-                  )}
-                  <Button
-                    secondary
-                    onClick={async () => {
-                      try {
-                        const r = await api("/site-drafts", "POST", {
-                          evidenceIds: [s.evidenceId],
-                        });
-                        go(`/site/edit/${r.draft.id}`);
-                      } catch (e) {
-                        setActionError((e as Error).message);
-                      }
-                    }}
+              >
+                {s.url && (
+                  <a
+                    className="button secondary"
+                    href={s.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
                   >
-                    웹사이트에 담기 <Icon name="globe" size={18} />
-                  </Button>
-                  {remove ? (
-                    <div className="confirm-box">
-                      <p>
-                        기록을 삭제하면 연결된 웹사이트와 공유 화면에서도 사용할
-                        수 없어요.
-                      </p>
-                      <div className="button-row">
-                        <Button secondary onClick={() => setRemove(false)}>
-                          취소
-                        </Button>
-                        <Button disabled={busy} onClick={erase}>
-                          삭제하기
-                        </Button>
-                      </div>
-                    </div>
-                  ) : (
-                    <button
-                      className="text-button danger"
-                      onClick={() => setRemove(true)}
+                    <Icon name="link" size={18} />
+                    결과물 원본 열기
+                  </a>
+                )}
+                {s.assets
+                  .filter((a) => a.mimeType === "application/pdf")
+                  .map((a) => (
+                    <a className="button secondary" href={a.url} key={a.id}>
+                      {a.filename} 다운로드
+                    </a>
+                  ))}
+                {s.ownerId === user.id && (
+                  <div className="detail-actions">
+                    <Button
+                      secondary
+                      onClick={async () => {
+                        try {
+                          const r = await api("/site-drafts", "POST", {
+                            evidenceIds: [s.evidenceId],
+                          });
+                          go(`/site/edit/${r.draft.id}`);
+                        } catch (e) {
+                          setActionError((e as Error).message);
+                        }
+                      }}
                     >
-                      기록 삭제
-                    </button>
-                  )}
-                </div>
-              )}
+                      웹사이트에 담기 <Icon name="globe" size={18} />
+                    </Button>
+                    {remove ? (
+                      <div className="confirm-box">
+                        <p>
+                          기록을 삭제하면 연결된 웹사이트와 공유 화면에서도
+                          사용할 수 없어요.
+                        </p>
+                        <div className="button-row">
+                          <Button secondary onClick={() => setRemove(false)}>
+                            취소
+                          </Button>
+                          <Button disabled={busy} onClick={erase}>
+                            삭제하기
+                          </Button>
+                        </div>
+                      </div>
+                    ) : (
+                      <button
+                        className="text-button danger"
+                        onClick={() => setRemove(true)}
+                      >
+                        기록 삭제
+                      </button>
+                    )}
+                  </div>
+                )}
+              </SourceExtras>
             </>
           )
         )}
@@ -919,7 +898,15 @@ function Messages({ user, recordId }: { user: User; recordId?: string }) {
   const [cursor, setCursor] = useState<string | null | undefined>();
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState("");
   const [actionError, setActionError] = useState("");
+  const [post, setPost] = useState<Source>();
+  useEffect(() => {
+    if (recordId)
+      api<{ record: Source }>(`/records/${recordId}`)
+        .then((r) => setPost(r.record))
+        .catch(() => {});
+  }, [recordId]);
   const [key, setKey] = useState(crypto.randomUUID());
   useEffect(() => {
     const tick = () => {
@@ -940,6 +927,9 @@ function Messages({ user, recordId }: { user: User; recordId?: string }) {
         lastReadMessageId: latest.id,
       }).catch(() => {});
   }, [messages?.items[0]?.id, user.id]);
+  useEffect(() => {
+    scrollTo(0, document.body.scrollHeight);
+  }, [messages?.items[0]?.id, pending]);
   const active = data?.sessions.find(
     (s: any) => s.status === "active" && (!recordId || s.recordId === recordId),
   );
@@ -987,6 +977,21 @@ function Messages({ user, recordId }: { user: User; recordId?: string }) {
       setBusy(false);
     }
   }
+  async function skip() {
+    setBusy(true);
+    setActionError("");
+    try {
+      await api(`/reflection-sessions/${active.id}`, "PATCH", {
+        action: "skip_question",
+        questionId: active.question.id,
+      });
+      await refresh();
+    } catch (e) {
+      setActionError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
   async function finish() {
     setBusy(true);
     try {
@@ -1002,22 +1007,28 @@ function Messages({ user, recordId }: { user: User; recordId?: string }) {
   }
   return (
     <>
-      <Header title="꾸로와 회고" back="/inbox">
-        <button className="text-button" onClick={() => go("/letters")}>
-          성장 편지
-        </button>
-        <img className="header-mascot" src="/kkuro.svg" alt="" />
+      <Header title="꾸로" back="/inbox">
+        <LabeledIcon
+          icon="mail"
+          label="성장 편지"
+          onClick={() => go("/letters")}
+        />
       </Header>
       <main className="page-content messages">
-        <div className="chat-intro">
+        <div className="buddy">
           <img src="/kkuro.svg" alt="" />
-          <h2>
-            네가 지나온 순간을
-            <br />
-            조금 더 알고 싶어.
-          </h2>
-          <p>정답은 없어. 떠오르는 이야기부터 시작하자.</p>
+          <span>
+            <strong>나의 기록 친구 꾸로</strong>
+            <small>거꾸로캠퍼스 캐릭터 · AI와 나누는 개인 대화</small>
+          </span>
         </div>
+        {messages && !messages.items.length && (
+          <div className="chat-intro">
+            <img src="/kkuro.svg" alt="" />
+            <h2>네가 지나온 순간이 궁금해.</h2>
+            <p>정답은 없어. 떠오르는 이야기부터 시작하자.</p>
+          </div>
+        )}
         <ErrorBox message={error || actionError} />
         {(cursor === undefined ? messages?.nextCursor : cursor) && (
           <Button
@@ -1076,7 +1087,18 @@ function Messages({ user, recordId }: { user: User; recordId?: string }) {
             </button>
           </form>
         )}
-        <div className="message-list">
+        <div className="message-list thread">
+          {post && (
+            <div className="story-reply">
+              {post.assets?.[0] && (
+                <img src={post.assets[0].url} alt={sourceTitle(post)} />
+              )}
+              <span>
+                {post.tags?.[0] && <small>#{post.tags[0].name}</small>}
+                <strong>{sourceTitle(post)}</strong>
+              </span>
+            </div>
+          )}
           {[
             ...new Map(
               [...(messages?.items ?? []), ...older].map((m) => [m.id, m]),
@@ -1086,9 +1108,8 @@ function Messages({ user, recordId }: { user: User; recordId?: string }) {
             .map((m: any) => (
               <div
                 key={m.id}
-                className={`message ${m.sender === "user" ? "mine" : "theirs"}`}
+                className={`message ${m.sender === "user" ? "mine" : "theirs"} ${m.promptId && m.promptStatus === "delivered" ? "with-reply" : ""}`}
               >
-                <span>{m.sender === "user" ? "나" : "꾸로"}</span>
                 <p>{m.text}</p>
                 {m.letterId && !m.letterHidden && (
                   <Button
@@ -1099,48 +1120,14 @@ function Messages({ user, recordId }: { user: User; recordId?: string }) {
                   </Button>
                 )}
                 {m.promptId && m.promptStatus === "delivered" && (
-                  <div className="button-row">
-                    <Button
-                      secondary
-                      disabled={busy}
-                      onClick={() => start("manual", m.promptId)}
-                    >
-                      질문에 답하기
-                    </Button>
-                    <button
-                      className="text-button"
-                      onClick={async () => {
-                        try {
-                          await api(`/prompts/${m.promptId}`, "PATCH", {
-                            action: "snooze",
-                            resumeAt: new Date(
-                              Date.now() + 86400000,
-                            ).toISOString(),
-                          });
-                          await refresh();
-                        } catch (e) {
-                          setActionError((e as Error).message);
-                        }
-                      }}
-                    >
-                      내일 답할래
-                    </button>
-                    <button
-                      className="text-button"
-                      onClick={async () => {
-                        try {
-                          await api(`/prompts/${m.promptId}`, "PATCH", {
-                            action: "skip",
-                          });
-                          await refresh();
-                        } catch (e) {
-                          setActionError((e as Error).message);
-                        }
-                      }}
-                    >
-                      이번 질문 건너뛰기
-                    </button>
-                  </div>
+                  <button
+                    className="reply-chip"
+                    aria-label="질문에 답하기"
+                    disabled={busy}
+                    onClick={() => start("manual", m.promptId)}
+                  >
+                    <Icon name="arrow" size={18} />
+                  </button>
                 )}
                 {m.promptId && m.promptStatus !== "delivered" && (
                   <small>
@@ -1156,18 +1143,20 @@ function Messages({ user, recordId }: { user: User; recordId?: string }) {
                   </small>
                 )}
                 {m.answerId && !m.cancelled && (
-                  <div className="button-row">
+                  <div className="message-tools">
                     <button
-                      className="text-button"
+                      className="icon-button"
+                      aria-label="답변 수정"
                       onClick={() => {
                         setEditingAnswer(m);
                         setEditedText(m.text);
                       }}
                     >
-                      답변 수정
+                      <Icon name="edit" size={16} />
                     </button>
                     <button
-                      className="text-button"
+                      className="icon-button"
+                      aria-label="답변 삭제"
                       onClick={async () => {
                         try {
                           await api(
@@ -1182,43 +1171,55 @@ function Messages({ user, recordId }: { user: User; recordId?: string }) {
                         }
                       }}
                     >
-                      답변 삭제
+                      <Icon name="trash" size={16} />
                     </button>
                   </div>
-                )}
-                {m.sender === "user" && !m.answerId && !m.cancelled && (
-                  <button
-                    className="text-button"
-                    onClick={async () => {
-                      try {
-                        await api(`/messages/${m.id}`, "DELETE");
-                        setOlder([]);
-                        setCursor(undefined);
-                        await refresh();
-                      } catch (e) {
-                        setActionError((e as Error).message);
-                      }
-                    }}
-                  >
-                    전송 취소
-                  </button>
                 )}
                 {m.skipped && <small>건너뛴 질문</small>}
               </div>
             ))}
+          {pending && (
+            <>
+              <div className="message mine">
+                <p>{pending}</p>
+              </div>
+              <div className="message theirs">
+                <p className="typing" aria-label="꾸로가 입력 중">
+                  <i />
+                  <i />
+                  <i />
+                </p>
+              </div>
+            </>
+          )}
         </div>
         {active ? (
-          <>
+          <div className="chat-next">
             <div className="current-question">
+              {/* 건너뛰기·종료를 글자 버튼으로 항상 보이게 한다 (UT U10·U21) */}
+              <div className="session-tools">
+                <button className="text-button" onClick={skip} disabled={busy}>
+                  이 질문 건너뛰기
+                </button>
+                <button
+                  className="text-button"
+                  aria-label="오늘은 여기까지 할래"
+                  onClick={finish}
+                  disabled={busy}
+                >
+                  여기까지 할래
+                </button>
+              </div>
               <span>
                 {active.questionSource === "ai"
                   ? "AI가 만든 회고 질문"
                   : "지금 돌아보는 질문"}{" "}
                 · {active.questionIndex + 1}/3
+                {active.recordId ? " · 이 기록을 보고 물었어요" : ""}
               </span>
               <p>{active.question?.text}</p>
             </div>
-            <form onSubmit={send} className="chat-composer">
+            <form onSubmit={send} className="dm-composer">
               <label className="sr-only" htmlFor="answer">
                 꾸로에게 답변하기
               </label>
@@ -1231,117 +1232,116 @@ function Messages({ user, recordId }: { user: User; recordId?: string }) {
                   setKey(crypto.randomUUID());
                 }}
                 placeholder="그때의 이야기를 들려줘"
-                rows={3}
+                rows={1}
                 required
                 maxLength={5000}
               />
-              <Button type="submit" disabled={busy || !text.trim()}>
-                {busy ? "보내는 중" : "답변 보내기"}{" "}
-                <Icon name="arrow" size={18} />
-              </Button>
+              <button
+                type="submit"
+                className="send-button"
+                aria-label="답변 보내기"
+                disabled={busy || !text.trim()}
+              >
+                <Icon name="send" size={22} />
+              </button>
             </form>
-            <button
-              className="text-button"
-              disabled={busy}
-              onClick={async () => {
-                try {
-                  await api(`/reflection-sessions/${active.id}`, "PATCH", {
-                    action: "skip_question",
-                    questionId: active.question.id,
-                  });
-                  await refresh();
-                } catch (e) {
-                  setActionError((e as Error).message);
-                }
-              }}
-            >
-              이 질문 건너뛰기
-            </button>
-            <button className="text-button" onClick={finish} disabled={busy}>
-              오늘은 여기까지 할래
-            </button>
-          </>
+          </div>
         ) : (
           <div className="chat-next">
+            {recordId && data?.aiAvailable && (
+              <p className="helper">
+                'AI 질문으로 돌아보기'를 고르면 이 기록의 글과 활동일이 AI에
+                전송돼요. 보내고 싶지 않다면 '이 기록 돌아보기'를 고르세요.
+              </p>
+            )}
+            <div className="chips">
+              {data?.sessions
+                .filter(
+                  (s: any) => s.status === "completed" && s.questionIndex < 3,
+                )
+                .map((s: any) => (
+                  <button
+                    className="chip"
+                    key={s.id}
+                    onClick={async () => {
+                      try {
+                        await api(`/reflection-sessions/${s.id}`, "PATCH", {
+                          action: "resume",
+                        });
+                        await refresh();
+                      } catch (e) {
+                        setActionError((e as Error).message);
+                      }
+                    }}
+                  >
+                    멈춘 회고 이어 하기 · {s.createdAt.slice(0, 10)}
+                  </button>
+                ))}
+              {recordId && data?.aiAvailable && (
+                <button
+                  className="chip"
+                  onClick={() => start("ai")}
+                  disabled={busy}
+                >
+                  {busy ? "질문을 준비하고 있어요" : "AI 질문으로 돌아보기"}
+                </button>
+              )}
+              <button className="chip" onClick={() => start()} disabled={busy}>
+                {recordId ? "이 기록 돌아보기" : "새로운 회고 시작하기"}
+              </button>
+              {data?.answers.length > 0 && (
+                <button className="chip" onClick={() => go("/site")}>
+                  내 이야기로 웹사이트 만들기
+                </button>
+              )}
+            </div>
             <form
-              className="stack-form"
+              className="dm-composer"
               onSubmit={async (e) => {
                 e.preventDefault();
+                const sent = text;
                 setBusy(true);
                 setActionError("");
+                setText("");
+                setPending(sent);
                 try {
                   await api(
                     `/conversations/kkuro-${user.id}/messages`,
                     "POST",
-                    { text, clientMessageId: key },
+                    { text: sent, clientMessageId: key },
                   );
-                  setText("");
                   setKey(crypto.randomUUID());
                   await refresh();
                 } catch (e) {
+                  setText(sent);
                   setActionError((e as Error).message);
                 } finally {
+                  setPending("");
                   setBusy(false);
                 }
               }}
             >
-              <label>
-                꾸로에게 이야기하기
-                <textarea
-                  value={text}
-                  onChange={(e) => {
-                    setText(e.target.value);
-                    setKey(crypto.randomUUID());
-                  }}
-                  maxLength={5000}
-                  required
-                />
-              </label>
-              <Button type="submit" disabled={busy || !text.trim()}>
-                꾸로에게 보내기
-              </Button>
+              <textarea
+                aria-label="꾸로에게 메시지"
+                placeholder="메시지 보내기..."
+                value={text}
+                onChange={(e) => {
+                  setText(e.target.value);
+                  setKey(crypto.randomUUID());
+                }}
+                rows={1}
+                maxLength={5000}
+                required
+              />
+              <button
+                type="submit"
+                className="send-button"
+                aria-label="꾸로에게 보내기"
+                disabled={busy || !text.trim()}
+              >
+                <Icon name="send" size={22} />
+              </button>
             </form>
-            {data?.sessions
-              .filter(
-                (s: any) => s.status === "completed" && s.questionIndex < 3,
-              )
-              .map((s: any) => (
-                <Button
-                  secondary
-                  key={s.id}
-                  onClick={async () => {
-                    try {
-                      await api(`/reflection-sessions/${s.id}`, "PATCH", {
-                        action: "resume",
-                      });
-                      await refresh();
-                    } catch (e) {
-                      setActionError((e as Error).message);
-                    }
-                  }}
-                >
-                  멈춘 회고 이어 하기 · {s.createdAt.slice(0, 10)}
-                </Button>
-              ))}
-            {recordId && data?.aiAvailable && (
-              <>
-                <p className="helper">
-                  이 기록의 글과 활동일을 AI에 보내 나에게 맞는 질문 3개를
-                  만들어요.
-                </p>
-                <Button onClick={() => start("ai")} disabled={busy}>
-                  {busy ? "질문을 준비하고 있어요" : "AI 질문으로 돌아보기"}
-                </Button>
-              </>
-            )}
-            <Button onClick={() => start()} disabled={busy}>
-              {recordId ? "이 기록 돌아보기" : "새로운 회고 시작하기"}
-            </Button>
-            {data?.answers.length > 0 && (
-              <Button secondary onClick={() => go("/site")}>
-                내 이야기로 웹사이트 만들기
-              </Button>
-            )}
           </div>
         )}
       </main>
@@ -1422,12 +1422,107 @@ function SiteSections({
     </div>
   );
 }
+function Cover({
+  name,
+  bio,
+  theme,
+  onChange,
+}: {
+  name: string;
+  bio?: string;
+  theme: Theme;
+  onChange?: (t: Theme) => void;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const [items, setItems] = useState(theme.stickers);
+  const [sel, setSel] = useState<number>();
+  const moved = useRef(false);
+  useEffect(() => setItems(theme.stickers), [theme.stickers]);
+  const at = (e: React.PointerEvent) => {
+    const r = box.current!.getBoundingClientRect();
+    const pct = (v: number) => Math.min(100, Math.max(0, v));
+    return {
+      x: pct(((e.clientX - r.left) / r.width) * 100),
+      y: pct(((e.clientY - r.top) / r.height) * 100),
+    };
+  };
+  return (
+    <div className="public-hero cover" ref={box}>
+      <h1>
+        {name}의<br />
+        이야기.
+      </h1>
+      {bio ? <p>{bio}</p> : null}
+      {items.map((s, i) => (
+        <span
+          key={i}
+          className={`cover-sticker ${onChange ? "editable" : ""} ${sel === i ? "selected" : ""}`}
+          style={{ left: `${s.x}%`, top: `${s.y}%` }}
+          onPointerDown={(e) => {
+            if (!onChange) return;
+            e.currentTarget.setPointerCapture(e.pointerId);
+            moved.current = false;
+            setSel(i);
+          }}
+          onPointerMove={(e) => {
+            if (!onChange || !e.currentTarget.hasPointerCapture(e.pointerId))
+              return;
+            moved.current = true;
+            const p = at(e);
+            setItems((all) =>
+              all.map((x, j) => (j === i ? { ...x, ...p } : x)),
+            );
+          }}
+          onPointerUp={() => {
+            if (onChange && moved.current)
+              onChange({ ...theme, stickers: items });
+          }}
+        >
+          {s.e}
+          {onChange && sel === i && (
+            <button
+              className="sticker-remove"
+              aria-label={`스티커 ${s.e} 지우기`}
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={() => {
+                setSel(undefined);
+                onChange({
+                  ...theme,
+                  stickers: items.filter((_, j) => j !== i),
+                });
+              }}
+            >
+              ×
+            </button>
+          )}
+        </span>
+      ))}
+    </div>
+  );
+}
 function Site({ user }: { user: User }) {
   const drafts = usePaged<Draft>("/me/site-drafts");
-  const chapters = useLoad<any>("/me/site/chapters");
   const { data, error } = useLoad<any>("/me/site");
+  const [picked, setPicked] = useState<Theme>();
+  const theme: Theme = picked ?? data?.theme ?? DEFAULT_THEME;
+  const [picking, setPicking] = useState(false);
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined,
+  );
   const [actionError, setActionError] = useState("");
   const [busy, setBusy] = useState(false);
+  function decorate(next: Theme) {
+    setPicked(next);
+    clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(async () => {
+      try {
+        await api("/me/site/theme", "PUT", next);
+      } catch (e) {
+        setPicked(undefined);
+        setActionError((e as Error).message);
+      }
+    }, 400);
+  }
   async function edit() {
     setBusy(true);
     try {
@@ -1443,23 +1538,73 @@ function Site({ user }: { user: User }) {
   return (
     <>
       <Header title="나의 웹사이트" />
-      <main className="page-content site-home">
-        <div className="site-intro">
-          <span className="eyebrow">MY LITTLE WEBSITE</span>
-          <h2>
-            나의 순간이,
-            <br />
-            하나의 이야기가 되는 곳.
-          </h2>
-          <p>기록과 회고를 골라 나다운 페이지를 만들어봐.</p>
-          <img src="/kkuro.svg" alt="" />
-        </div>
+      <main className="page-content site-home" style={themeStyle(theme)}>
+        <Cover
+          name={user.nickname}
+          bio={user.bio}
+          theme={theme}
+          onChange={decorate}
+        />
         <ErrorBox message={error || actionError} />
+        <p className="helper">
+          '내 기록'에서 고른 자료로 만드는 소개 페이지예요.
+        </p>
         {!data && !error ? (
           <Loading />
         ) : (
           data && (
             <>
+              <section className="deco-bar" aria-label="웹사이트 꾸미기">
+                <strong>표지 꾸미기</strong>
+                <label
+                  className="color-btn"
+                  aria-label="메인 색상 고르기"
+                  style={{ background: theme.color }}
+                >
+                  <Icon name="palette" size={20} />
+                  <input
+                    type="color"
+                    value={theme.color}
+                    onChange={(e) =>
+                      decorate({ ...theme, color: e.target.value })
+                    }
+                  />
+                </label>
+                <button
+                  className="add-sticker"
+                  disabled={theme.stickers.length >= 12}
+                  onClick={() => setPicking(true)}
+                >
+                  <Icon name="plus" size={18} /> 이모지
+                </button>
+                {picking && (
+                  <input
+                    className="emoji-input"
+                    autoFocus
+                    aria-label="이모지 입력"
+                    placeholder="이모지 키보드로 골라요"
+                    onBlur={() => setPicking(false)}
+                    onChange={(e) => {
+                      const found = e.target.value.match(
+                        /\p{Extended_Pictographic}(?:️|‍\p{Extended_Pictographic}|[\u{1F3FB}-\u{1F3FF}])*/u,
+                      );
+                      e.target.value = "";
+                      if (found)
+                        decorate({
+                          ...theme,
+                          stickers: [
+                            ...theme.stickers,
+                            {
+                              e: found[0],
+                              x: 20 + Math.random() * 60,
+                              y: 20 + Math.random() * 60,
+                            },
+                          ],
+                        });
+                    }}
+                  />
+                )}
+              </section>
               <div className="button-row">
                 <Button onClick={edit} disabled={busy}>
                   <Icon name="edit" size={18} />
@@ -1483,7 +1628,7 @@ function Site({ user }: { user: User }) {
                       onClick={() => go(`/site/edit/${d.id}`)}
                     >
                       <span>
-                        {d.sections[0]?.text.slice(0, 50) || "새로운 이야기"}
+                        {d.sections[0]?.text.slice(0, 50) || "제목 없는 초안"}
                       </span>
                       <span>이어서 작성 ↗</span>
                     </button>
@@ -1493,35 +1638,6 @@ function Site({ user }: { user: User }) {
                       초안 더 보기
                     </Button>
                   )}
-                </section>
-              )}
-              {!!chapters.data?.items.length && (
-                <section className="chapter-list">
-                  <h2>프로젝트와 시간으로 모아보기</h2>
-                  {chapters.data.items.map((c: any) => (
-                    <details key={c.id}>
-                      <summary>
-                        {c.title}
-                        <span>{c.items.length}개의 순간</span>
-                      </summary>
-                      <div>
-                        {c.items.map((s: Source) => (
-                          <button
-                            className="person-row"
-                            key={s.id}
-                            onClick={() =>
-                              go(
-                                `/${s.kind === "record" ? "records" : "artifacts"}/${s.id}`,
-                              )
-                            }
-                          >
-                            <span>{sourceTitle(s)}</span>
-                            <small>{s.activityDate}</small>
-                          </button>
-                        ))}
-                      </div>
-                    </details>
-                  ))}
                 </section>
               )}
               {data.site.sections.length > 0 ? (
@@ -1540,13 +1656,7 @@ function Site({ user }: { user: User }) {
                   )}
                   <SiteSections sections={data.renderedSections} />
                 </>
-              ) : (
-                <Empty title="너만의 이야기를 엮어볼까?">
-                  사진 기록과 회고를 고르고,
-                  <br />
-                  직접 쓴 문장으로 페이지를 채워줘.
-                </Empty>
-              )}
+              ) : null}
             </>
           )
         )}
@@ -1561,6 +1671,7 @@ function Editor({ draftId }: { draftId: string }) {
   );
   const [sourceQuery, setSourceQuery] = useState("");
   const [sourceKind, setSourceKind] = useState("");
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [sourceOrder, setSourceOrder] = useState("desc");
   const materials = usePaged<Source>(
     `/me/materials?q=${encodeURIComponent(sourceQuery)}&kinds=${sourceKind}&order=${sourceOrder}&sortBy=activityDate`,
@@ -1647,7 +1758,9 @@ function Editor({ draftId }: { draftId: string }) {
     setActionError("");
     try {
       await saveSection();
-      setMessage("초안에 반영했어요.");
+      setMessage(
+        "초안에 반영했어요. 다음 단계에서 미리보기로 저장 전 모습을 확인해요.",
+      );
       setPreview(undefined);
     } catch (e) {
       setActionError((e as Error).message);
@@ -1731,6 +1844,7 @@ function Editor({ draftId }: { draftId: string }) {
           저장 전 미리보기
         </Button>
       </Header>
+      <Steps current={preview ? 1 : 0} />
       <ErrorBox message={error || actionError} />
       {!draft && !error ? (
         <Loading />
@@ -1740,38 +1854,68 @@ function Editor({ draftId }: { draftId: string }) {
             <aside className="source-picker">
               <h2>내 기록에서 가져오기</h2>
               <p>이 문단에 연결할 자료를 골라줘.</p>
-              <label>
-                자료 검색
-                <input
-                  value={sourceQuery}
-                  onChange={(e) => setSourceQuery(e.target.value)}
-                  placeholder="기록과 회고에서 찾기"
-                />
-              </label>
-              <label>
-                자료 종류
-                <select
-                  value={sourceKind}
-                  onChange={(e) => setSourceKind(e.target.value)}
-                >
-                  <option value="">모든 자료</option>
-                  <option value="record">과정 기록</option>
-                  <option value="artifact">결과물</option>
-                  <option value="reflection">회고</option>
-                  <option value="letter">선택한 편지 문단</option>
-                  <option value="contribution">내 역할</option>
-                </select>
-              </label>
-              <label>
-                자료 순서
-                <select
-                  value={sourceOrder}
-                  onChange={(e) => setSourceOrder(e.target.value)}
-                >
-                  <option value="desc">최신순</option>
-                  <option value="asc">오래된순</option>
-                </select>
-              </label>
+              <div className="picker-search">
+                <div className="picker-field">
+                  <Icon name="search" size={18} />
+                  <input
+                    aria-label="자료 검색"
+                    value={sourceQuery}
+                    onChange={(e) => setSourceQuery(e.target.value)}
+                    placeholder="기록과 회고에서 찾기"
+                  />
+                  <button
+                    className="icon-button filter-button"
+                    aria-label="상세 검색"
+                    aria-expanded={pickerOpen}
+                    onClick={() => setPickerOpen((o) => !o)}
+                  >
+                    <Icon name="sliders" />
+                    {sourceOrder !== "desc" && (
+                      <b className="filter-badge">1</b>
+                    )}
+                  </button>
+                </div>
+                {/* 자료 종류 칩은 접지 않고 항상 보여준다 (UT U7) */}
+                <div className="chips wrap" role="group" aria-label="자료 종류">
+                  {[
+                    ["", "모든 자료"],
+                    ["record", "과정 기록"],
+                    ["artifact", "결과물"],
+                    ["reflection", "회고"],
+                    ["letter", "선택한 편지 문단"],
+                    ["contribution", "내 역할"],
+                  ].map(([v, label]) => (
+                    <button
+                      key={v}
+                      className={`chip ${sourceKind === v ? "active" : ""}`}
+                      aria-pressed={sourceKind === v}
+                      onClick={() => setSourceKind(v)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                {pickerOpen && (
+                  <div className="picker-advanced">
+                    <h3>순서</h3>
+                    <div className="chips wrap">
+                      {[
+                        ["desc", "최신순"],
+                        ["asc", "오래된순"],
+                      ].map(([v, label]) => (
+                        <button
+                          key={v}
+                          className={`chip ${sourceOrder === v ? "active" : ""}`}
+                          aria-pressed={sourceOrder === v}
+                          onClick={() => setSourceOrder(v)}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
               <ErrorBox message={materials.error} />
               {evidenceIds
                 .filter(
@@ -1792,38 +1936,40 @@ function Editor({ draftId }: { draftId: string }) {
                   </div>
                 ))}
               {sources.length ? (
-                sources.map((s) => (
-                  <label
-                    className={`source-choice ${evidenceIds.includes(s.evidenceId) ? "checked" : ""}`}
-                    key={s.id}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={evidenceIds.includes(s.evidenceId)}
-                      onChange={(e) => {
-                        setEvidenceIds((x) =>
-                          e.target.checked
-                            ? [...x, s.evidenceId]
-                            : x.filter((i) => i !== s.evidenceId),
-                        );
-                        change();
-                      }}
-                    />
-                    <span>
-                      <strong>{sourceTitle(s)}</strong>
-                      {s.assets?.[0]?.mimeType.startsWith("image/") && (
-                        <img src={s.assets[0].url} alt="" />
-                      )}
-                      <small>
-                        {s.kind === "reflection_answer"
-                          ? "나의 회고"
-                          : s.kind === "artifact"
-                            ? "결과물"
-                            : "과정 기록"}
-                      </small>
-                    </span>
-                  </label>
-                ))
+                <div className="source-list">
+                  {sources.map((s) => (
+                    <label
+                      className={`source-choice ${evidenceIds.includes(s.evidenceId) ? "checked" : ""}`}
+                      key={s.id}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={evidenceIds.includes(s.evidenceId)}
+                        onChange={(e) => {
+                          setEvidenceIds((x) =>
+                            e.target.checked
+                              ? [...x, s.evidenceId]
+                              : x.filter((i) => i !== s.evidenceId),
+                          );
+                          change();
+                        }}
+                      />
+                      <span>
+                        <strong>{sourceTitle(s)}</strong>
+                        {s.assets?.[0]?.mimeType.startsWith("image/") && (
+                          <img src={s.assets[0].url} alt="" />
+                        )}
+                        <small>
+                          {s.kind === "reflection_answer"
+                            ? "나의 회고"
+                            : s.kind === "artifact"
+                              ? "결과물"
+                              : "과정 기록"}
+                        </small>
+                      </span>
+                    </label>
+                  ))}
+                </div>
               ) : (
                 <p className="helper">먼저 기록이나 회고를 남겨봐.</p>
               )}
@@ -1869,19 +2015,30 @@ function Editor({ draftId }: { draftId: string }) {
                     placeholder="그때 나는 어떤 일을 했고, 무엇을 배웠을까?"
                   />
                 </label>
-                <label>
-                  글과 자료 배치
-                  <select
-                    value={layout}
-                    onChange={(e) => {
-                      setLayout(e.target.value);
-                      change();
-                    }}
-                  >
-                    <option value="stack">위아래로 차곡차곡</option>
-                    <option value="split">글과 자료를 나란히</option>
-                  </select>
-                </label>
+                <fieldset className="layout-choice">
+                  <legend>글과 자료 배치</legend>
+                  {[
+                    ["stack", "위아래로 차곡차곡"],
+                    ["split", "글과 자료를 나란히"],
+                  ].map(([v, label]) => (
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={layout === v}
+                      key={v}
+                      onClick={() => {
+                        setLayout(v);
+                        change();
+                      }}
+                    >
+                      <span className={`layout-thumb ${v}`} aria-hidden="true">
+                        <i />
+                        <i />
+                      </span>
+                      {label}
+                    </button>
+                  ))}
+                </fieldset>
                 <div className="button-row">
                   {draft.sections.some((s) => s.id === selected) &&
                     ["앞으로", "뒤로"].map((label, direction) => (
@@ -1927,6 +2084,9 @@ function Editor({ draftId }: { draftId: string }) {
                     ))}
                   <Button onClick={update} disabled={busy}>
                     초안에 반영
+                  </Button>
+                  <Button secondary onClick={showPreview} disabled={busy}>
+                    다음 단계: 미리보기 확인
                   </Button>
                   {draft.sections.some((s) => s.id === selected) && (
                     <Button secondary onClick={remove} disabled={busy}>
@@ -2023,6 +2183,9 @@ function Editor({ draftId }: { draftId: string }) {
               <p className="helper">
                 연결한 원본이 바뀌면 저장하기 전에 다시 확인할 수 있어.
               </p>
+              <button className="text-button" onClick={() => go("/site")}>
+                표지·색상 꾸미기 (나의 웹사이트)
+              </button>
             </aside>
           </div>
         )
@@ -2075,6 +2238,7 @@ function Share() {
   return (
     <>
       <Header title="공유 미리보기" back="/site" />
+      <Steps current={3} />
       <main className="page-content">
         <p className="page-intro">
           보여주고 싶은 이야기만 골라줘.
@@ -2147,7 +2311,27 @@ function Share() {
           공개될 화면 확인하기
         </Button>
         {preview && (
-          <div className="share-preview">
+          <div className="share-preview" style={themeStyle(data?.theme)}>
+            <div className="share-summary">
+              <strong>링크를 가진 누구나 볼 수 있어요</strong>
+              <ul>
+                <li>
+                  공개: 선택한 이야기 {preview.publicSections.length}개와 함께
+                  보이게 한 원본 자료
+                </li>
+                <li>
+                  비공개: 선택하지 않은 이야기와 숨긴 원본 자료{" "}
+                  {hiddenMaterials.length}개
+                </li>
+                {preview.excludedItems.length > 0 && (
+                  <li>
+                    제외: 바뀌었거나 사용할 수 없는 원본이 연결된 문단{" "}
+                    {preview.excludedItems.length}개
+                  </li>
+                )}
+                <li>링크는 만든 뒤에도 언제든 공유 종료할 수 있어요.</li>
+              </ul>
+            </div>
             <SiteSections sections={preview.publicSections} />
             {preview.excludedItems.length > 0 && (
               <p className="notice">
@@ -2186,7 +2370,9 @@ function Share() {
             </a>
           </div>
         )}
-        <h2 className="subheading">만들었던 공유 링크</h2>
+        {!!shares?.items?.length && (
+          <h2 className="subheading">만들었던 공유 링크</h2>
+        )}
         {shares?.items.map((s: any) => (
           <div className="share-item" key={s.id}>
             <span>
@@ -2219,7 +2405,7 @@ function Share() {
 function PublicSite({ token }: { token: string }) {
   const { data, error } = useLoad<any>(`/sites/${token}`);
   return (
-    <main className="public-site">
+    <main className="public-site" style={themeStyle(data?.theme)}>
       <header>
         <a className="wordmark" href="/">
           꾸로
@@ -2232,16 +2418,11 @@ function PublicSite({ token }: { token: string }) {
       ) : (
         data && (
           <>
-            <div className="public-hero">
-              <span className="eyebrow">작은 순간들이 모여</span>
-              <h1>
-                {data.profile.nickname}의<br />
-                이야기.
-              </h1>
-              <p>
-                {data.profile.bio || "기록하고, 돌아보고, 나만의 이야기로."}
-              </p>
-            </div>
+            <Cover
+              name={data.profile.nickname}
+              bio={data.profile.bio}
+              theme={data.theme ?? DEFAULT_THEME}
+            />
             {data.sections.length ? (
               <SiteSections sections={data.sections} shareToken={token} />
             ) : (
@@ -2249,7 +2430,7 @@ function PublicSite({ token }: { token: string }) {
                 작성자가 자료를 다시 확인하고 있어요.
               </Empty>
             )}
-            <footer>꾸로 · 함께한 순간을 나만의 이야기로</footer>
+            <footer>꾸로</footer>
           </>
         )
       )}
@@ -2283,14 +2464,19 @@ function Profile({
   }
   return (
     <>
-      <Header title="마이페이지" />
+      <Header title="마이페이지">
+        <LabeledIcon
+          icon="settings"
+          label="설정"
+          onClick={() => go("/settings")}
+        />
+      </Header>
       <main className="page-content">
         <div className="profile-heading">
-          <span className="avatar large">{nickname.slice(0, 1)}</span>
+          <ProfilePhoto user={user} setUser={setUser} />
           <h2>{user.nickname}</h2>
-          <p>조금씩 알아가는 나의 이야기.</p>
+          <p className="muted">@{user.handle}</p>
         </div>
-        <ProfilePhoto user={user} setUser={setUser} />
         <form onSubmit={submit} className="profile-form">
           <label>
             이름
@@ -2318,10 +2504,26 @@ function Profile({
             />
           </label>
           <ErrorBox message={error} />
-          <Button type="submit" disabled={busy}>
-            {saved ? "저장했어요" : "프로필 저장"}
+          <Button type="submit" disabled={busy || saved}>
+            프로필 저장
           </Button>
         </form>
+      </main>
+    </>
+  );
+}
+function Settings({
+  user,
+  setUser,
+}: {
+  user: User;
+  setUser: (u: User | null) => void;
+}) {
+  const [error, setError] = useState("");
+  return (
+    <>
+      <Header title="설정" back="/profile" />
+      <main className="page-content">
         <div className="profile-links">
           <button onClick={() => go("/preferences")}>
             질문과 알림 설정 <Icon name="arrow" size={18} />
@@ -2331,12 +2533,6 @@ function Profile({
           </button>
           <button onClick={() => go("/notifications")}>
             알림함 <Icon name="arrow" size={18} />
-          </button>
-          <button onClick={() => go("/library")}>
-            내가 남긴 기록 <Icon name="arrow" size={18} />
-          </button>
-          <button onClick={() => go("/site")}>
-            나의 웹사이트 <Icon name="arrow" size={18} />
           </button>
           <button
             onClick={async () => {
@@ -2352,6 +2548,7 @@ function Profile({
             로그아웃
           </button>
         </div>
+        <ErrorBox message={error} />
         <CloseAccount user={user} />
       </main>
     </>
@@ -2416,10 +2613,7 @@ function App() {
   else if (editor) screen = <Editor key={editor[1]} draftId={editor[1]} />;
   else if (pathname === "/site/share") screen = <Share />;
   else if (pathname === "/site") screen = <Site user={user} />;
-  else if (pathname === "/library")
-    screen = (
-      <Archive renderSource={(s) => <SourceCard key={s.id} source={s} />} />
-    );
+  else if (pathname === "/library") screen = <Archive />;
   else if (pathname === "/messages")
     screen = (
       <Messages
@@ -2437,12 +2631,20 @@ function App() {
       />
     );
   else if (pathname === "/collaborations") screen = <Invitations />;
+  else if (pathname === "/settings")
+    screen = <Settings user={user} setUser={setUser} />;
   else if (pathname === "/preferences") screen = <Preferences />;
   else if (pathname === "/safety") screen = <Safety />;
   else if (pathname === "/notifications") screen = <Notifications />;
   else if (pathname === "/letters") screen = <Letters />;
   else if (pathname.startsWith("/letters/"))
-    screen = <LetterPage key={pathname} letterId={pathname.split("/")[2]} />;
+    screen = (
+      <LetterPage
+        key={pathname}
+        letterId={pathname.split("/")[2]}
+        nickname={user.nickname}
+      />
+    );
   else if (pathname.startsWith("/evidence/"))
     screen = (
       <EvidencePage key={pathname} evidenceId={pathname.split("/")[2]} />
@@ -2457,16 +2659,13 @@ function App() {
     ["/profile", "user", "마이페이지"],
   ];
   return (
-    <div className={`app-shell ${editor ? "wide" : ""}`}>
+    <div
+      className={`app-shell ${editor ? "wide" : ""} ${/^\/(messages|conversations\/)/.test(pathname) ? "chat" : ""}`}
+    >
       <aside className="desktop-brand">
         <button className="wordmark" onClick={() => go("/")}>
           꾸로<span>KKURO</span>
         </button>
-        <p>
-          우리의 순간,
-          <br />
-          나의 이야기.
-        </p>
         <img src="/kkuro.svg" alt="" />
       </aside>
       <div className="screen">{screen}</div>

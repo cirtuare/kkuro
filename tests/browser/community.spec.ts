@@ -54,8 +54,8 @@ test("two people accept a shared record, comment, react, exchange DM, report and
 }) => {
   const a = await browser.newContext(),
     b = await browser.newContext({ viewport: { width: 390, height: 844 } });
-  await signup(a, "browser-alice");
-  await signup(b, "browser-bob");
+  const aliceHandle = (await signup(a, "browser-alice")).handle;
+  const bobHandle = (await signup(b, "browser-bob")).handle;
   const record = await seed(a),
     alice = await a.newPage(),
     bob = await b.newPage();
@@ -63,9 +63,9 @@ test("two people accept a shared record, comment, react, exchange DM, report and
   alice.on("pageerror", (e) => errors.push(e.message));
   bob.on("pageerror", (e) => errors.push(e.message));
   await alice.goto(`/records/${record.id}`);
-  await alice.getByLabel("함께한 사람 찾기").fill("browser-bob");
+  await alice.getByLabel("함께한 사람 찾기").fill(bobHandle);
   await alice.getByRole("button", { name: "검색", exact: true }).click();
-  await alice.getByRole("button", { name: "browser-bob 선택" }).click();
+  await alice.getByRole("button", { name: /browser-bob.*참여 요청 보내기/ }).click();
   await expect(
     alice.getByText("browser-bob님에게 참여 요청을 보냈어요."),
   ).toBeVisible();
@@ -73,8 +73,9 @@ test("two people accept a shared record, comment, react, exchange DM, report and
   await bob.getByRole("button", { name: "참여 수락", exact: true }).click();
   await bob.goto(`/records/${record.id}`);
   await expect(
-    bob.getByRole("heading", { name: "함께 질문을 고른 순간" }),
+    bob.getByRole("img", { name: "함께 질문을 고른 순간" }),
   ).toBeVisible();
+  await bob.getByText("더보기", { exact: true }).click();
   await bob.getByLabel("내가 맡은 역할").fill("질문을 검토했다");
   await bob.getByRole("button", { name: "내 역할 저장" }).click();
   await bob.getByLabel("댓글 남기기").fill("함께해줘서 고마워");
@@ -98,10 +99,10 @@ test("two people accept a shared record, comment, react, exchange DM, report and
     ),
   ).toBe(true);
   await bob.goto("/inbox");
-  await bob.getByPlaceholder("닉네임으로 찾기").fill("browser-alice");
+  await bob.getByPlaceholder("@아이디로 찾기").fill(aliceHandle);
   await bob.getByRole("button", { name: "검색", exact: true }).click();
-  await bob.getByRole("button", { name: "browser-alice 선택" }).click();
-  await bob.getByLabel("메시지").fill("우리 기록을 같이 보자");
+  await bob.getByRole("button", { name: /browser-alice.*선택/ }).click();
+  await bob.getByLabel("메시지", { exact: true }).fill("우리 기록을 같이 보자");
   await bob.getByRole("button", { name: "메시지 보내기", exact: true }).click();
   await expect(
     bob.getByText("우리 기록을 같이 보자", { exact: true }),
@@ -120,6 +121,7 @@ test("two people accept a shared record, comment, react, exchange DM, report and
   await bob.getByRole("button", { name: "전송 취소" }).click();
   await expect(bob.getByText("취소한 메시지예요.")).toBeVisible();
   await bob.goto(`/records/${record.id}`);
+  await bob.getByText("더보기", { exact: true }).click();
   await bob.getByRole("button", { name: "참여 연결 해제" }).click();
   await bob.goto(`/records/${record.id}`);
   await expect(bob.getByRole("alert")).toContainText("찾을 수 없어요");
@@ -136,11 +138,10 @@ test("growth letter, AI editor, saved draft recovery and notification preference
   await signup(context, "browser-writer");
   const r = await seed(context);
   await page.goto("/letters");
+  await page.getByRole("button", { name: "새 편지 만들기" }).click();
   await page.getByLabel("시작일").fill("2026-11-01");
   await page.getByLabel("종료일").fill("2026-11-30");
-  await page
-    .getByRole("combobox", { name: "편지 만들기", exact: true })
-    .selectOption("ai");
+  await page.getByRole("radio", { name: "AI와 성장 돌아보기" }).click();
   await page.getByRole("button", { name: "이 기간의 편지 만들기" }).click();
   await expect(
     page.getByText(
@@ -178,7 +179,7 @@ test("growth letter, AI editor, saved draft recovery and notification preference
   await page.reload();
   await expect(page.getByLabel("질문 요일")).toHaveValue("2");
   await page.goto(`/records/${r.id}`);
-  await page.getByRole("button", { name: "이 순간, 같이 돌아볼까?" }).click();
+  await page.getByRole("button", { name: "꾸로와 돌아보기" }).click();
   await page
     .getByRole("button", { name: "이 기록 돌아보기", exact: true })
     .click();

@@ -1,21 +1,76 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { type Source } from "./api";
 import {
   Button,
   ErrorBox,
   Header,
+  Icon,
+  Sheet,
   Empty,
   Loading,
+  sourceTitle,
   go,
   useLoad,
   usePaged,
 } from "./ui";
 
-export function Archive({
-  renderSource,
+const kinds = [
+  ["", "전체"],
+  ["record", "과정 기록"],
+  ["artifact", "결과물"],
+  ["reflection", "회고"],
+];
+function Choice({
+  title,
+  value,
+  onChange,
+  options,
 }: {
-  renderSource: (s: Source) => ReactNode;
+  title: string;
+  value: string;
+  onChange: (v: string) => void;
+  options: string[][];
 }) {
+  return (
+    <div className="filter-group">
+      <h3>{title}</h3>
+      <div className="chips wrap">
+        {options.map(([v, label]) => (
+          <button
+            key={v}
+            className={`chip ${value === v ? "active" : ""}`}
+            aria-pressed={value === v}
+            onClick={() => onChange(v)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+function Tile({ s }: { s: Source }) {
+  const photo = s.assets?.find((a) => a.mimeType.startsWith("image/"));
+  return (
+    <button
+      className="tile"
+      aria-label={sourceTitle(s)}
+      onClick={() =>
+        go(`/${s.kind === "artifact" ? "artifacts" : "records"}/${s.id}`)
+      }
+    >
+      {photo ? (
+        <img src={photo.url} alt="" />
+      ) : (
+        <span className="tile-text">{sourceTitle(s)}</span>
+      )}
+      <span className="tile-badge">
+        {s.visibility === "participants" ? "참여자 공개" : "나만 보기"}
+      </span>
+    </button>
+  );
+}
+export function Archive() {
   const [kind, setKind] = useState("record"),
     [query, setQuery] = useState(""),
     [term, setTerm] = useState(""),
@@ -24,12 +79,17 @@ export function Archive({
     [to, setTo] = useState(""),
     [origin, setOrigin] = useState(""),
     [sort, setSort] = useState("activityDate"),
-    [order, setOrder] = useState("desc");
+    [order, setOrder] = useState("desc"),
+    [open, setOpen] = useState(false),
+    [adding, setAdding] = useState(false);
   const { data: tags } = useLoad<any>("/tags?limit=100");
   useEffect(() => {
     const timer = setTimeout(() => setTerm(query), 250);
     return () => clearTimeout(timer);
   }, [query]);
+  const active =
+    [tag, origin, from, to].filter(Boolean).length +
+    (sort !== "activityDate" || order !== "desc" ? 1 : 0);
   const params = new URLSearchParams({ q: term, sortBy: sort, order });
   for (const [key, value] of Object.entries({
     kinds: kind,
@@ -43,39 +103,57 @@ export function Archive({
   return (
     <>
       <Header title="내 기록">
-        <Button secondary onClick={() => go("/collaborations")}>
-          참여 요청
-        </Button>
-      </Header>
-      <main className="page-content">
-        <p className="page-intro">
-          내가 해온 일들이 모이는 곳.
-          <br />
-          <strong>나의 기록과 함께한 기록을 찾아봐.</strong>
-        </p>
-        <div className="button-row">
-          <Button onClick={() => go("/records/new")}>사진 기록 남기기</Button>
-          <Button secondary onClick={() => go("/artifacts/new")}>
-            결과물 추가하기
-          </Button>
+        <div className="header-actions">
+          <button
+            className="icon-button"
+            aria-label="새 기록 추가"
+            onClick={() => setAdding(true)}
+          >
+            <Icon name="plus" />
+          </button>
         </div>
-        <label className="search-field">
-          <input
-            aria-label="내 기록 검색"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="과정 기록·결과물·회고 통합 검색"
-          />
-        </label>
-        <div className="segmented">
-          {[
-            ["", "전체"],
-            ["record", "과정 기록"],
-            ["artifact", "결과물"],
-            ["reflection", "회고"],
-          ].map(([value, label]) => (
+      </Header>
+      {adding && (
+        <Sheet onClose={() => setAdding(false)}>
+          <button className="sheet-action" onClick={() => go("/records/new")}>
+            사진 기록 남기기
+          </button>
+          <button className="sheet-action" onClick={() => go("/artifacts/new")}>
+            결과물 추가하기
+          </button>
+        </Sheet>
+      )}
+      <main className="page-content">
+        <div className="search-row">
+          <label className="search-field">
+            <Icon name="search" size={18} />
+            <input
+              aria-label="내 기록 검색"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="기록·결과물·회고 검색"
+            />
+          </label>
+          <button
+            className="icon-button filter-button"
+            aria-label="정렬과 필터"
+            onClick={() => setOpen(true)}
+          >
+            <Icon name="sliders" />
+            {active > 0 && <b className="filter-badge">{active}</b>}
+          </button>
+        </div>
+        <p className="helper">
+          과정 기록·결과물·회고를 모아 보는 곳이에요. 웹사이트는 '나의
+          웹사이트'에서 이 기록들을 골라 만들어요.
+        </p>
+        <button className="text-button" onClick={() => go("/site")}>
+          이 기록들로 웹사이트 만들기 →
+        </button>
+        <div className="chips">
+          {kinds.map(([value, label]) => (
             <button
-              className={kind === value ? "active" : ""}
+              className={`chip ${kind === value ? "active" : ""}`}
               key={value}
               onClick={() => setKind(value)}
             >
@@ -83,64 +161,83 @@ export function Archive({
             </button>
           ))}
         </div>
-        <details className="filters">
-          <summary>정렬과 필터</summary>
-          <div className="two-fields">
-            <label>
-              프로젝트 태그
-              <select value={tag} onChange={(e) => setTag(e.target.value)}>
-                <option value="">모든 태그</option>
-                {tags?.items.map((t: any) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              기록 참여
-              <select
-                value={origin}
-                onChange={(e) => setOrigin(e.target.value)}
+        {open && (
+          <Sheet onClose={() => setOpen(false)}>
+            <div className="sheet-head">
+              <strong>정렬과 필터</strong>
+              <button
+                className="text-button"
+                onClick={() => {
+                  setTag("");
+                  setOrigin("");
+                  setFrom("");
+                  setTo("");
+                  setSort("activityDate");
+                  setOrder("desc");
+                }}
               >
-                <option value="">내가 쓰거나 참여한 기록</option>
-                <option value="authored">내가 작성한 기록</option>
-                <option value="collaborated">함께한 기록</option>
-              </select>
-            </label>
-            <label>
-              시작일
-              <input
-                type="date"
-                value={from}
-                onChange={(e) => setFrom(e.target.value)}
-              />
-            </label>
-            <label>
-              종료일
-              <input
-                type="date"
-                value={to}
-                min={from}
-                onChange={(e) => setTo(e.target.value)}
-              />
-            </label>
-            <label>
-              정렬 기준
-              <select value={sort} onChange={(e) => setSort(e.target.value)}>
-                <option value="activityDate">활동일</option>
-                <option value="createdAt">등록일</option>
-              </select>
-            </label>
-            <label>
-              순서
-              <select value={order} onChange={(e) => setOrder(e.target.value)}>
-                <option value="desc">최신순</option>
-                <option value="asc">오래된순</option>
-              </select>
-            </label>
-          </div>
-        </details>
+                초기화
+              </button>
+            </div>
+            <Choice
+              title="프로젝트 태그"
+              value={tag}
+              onChange={setTag}
+              options={[
+                ["", "전체"],
+                ...(tags?.items ?? []).map((t: any) => [t.id, t.name]),
+              ]}
+            />
+            <Choice
+              title="기록 참여"
+              value={origin}
+              onChange={setOrigin}
+              options={[
+                ["", "전체"],
+                ["authored", "내가 작성"],
+                ["collaborated", "함께한 기록"],
+              ]}
+            />
+            <div className="filter-group">
+              <h3>활동 기간</h3>
+              <div className="date-range">
+                <input
+                  type="date"
+                  aria-label="시작일"
+                  value={from}
+                  onChange={(e) => setFrom(e.target.value)}
+                />
+                <span>~</span>
+                <input
+                  type="date"
+                  aria-label="종료일"
+                  value={to}
+                  min={from}
+                  onChange={(e) => setTo(e.target.value)}
+                />
+              </div>
+            </div>
+            <Choice
+              title="정렬 기준"
+              value={sort}
+              onChange={setSort}
+              options={[
+                ["activityDate", "활동일"],
+                ["createdAt", "등록일"],
+              ]}
+            />
+            <Choice
+              title="순서"
+              value={order}
+              onChange={setOrder}
+              options={[
+                ["desc", "최신순"],
+                ["asc", "오래된순"],
+              ]}
+            />
+            <Button onClick={() => setOpen(false)}>결과 보기</Button>
+          </Sheet>
+        )}
         <ErrorBox message={error} />
         {!data ? (
           <Loading />
@@ -153,16 +250,15 @@ export function Archive({
             {data.items.map((s) =>
               s.kind === "reflection_answer" ? (
                 <button
-                  className="reflection-result"
+                  className="tile"
                   key={s.id}
+                  aria-label="나의 회고"
                   onClick={() => go(`/evidence/${s.evidenceId}`)}
                 >
-                  <span>나의 회고</span>
-                  <p>{s.text}</p>
-                  <small>{s.activityDate}</small>
+                  <span className="tile-text">{s.text}</span>
                 </button>
               ) : (
-                renderSource(s)
+                <Tile key={s.id} s={s} />
               ),
             )}
           </div>
