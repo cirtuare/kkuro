@@ -3085,3 +3085,11 @@ strong {
   color: var(--muted);
   line-height: 1.6;
 }
+
+/* 편지 문단 주제 제목 (U23) */
+.growth-letter .letter-topic {
+  margin: 28px 0 4px;
+  font-family: Jua, Pretendard, sans-serif;
+  font-size: 18px;
+  color: var(--primary);
+}

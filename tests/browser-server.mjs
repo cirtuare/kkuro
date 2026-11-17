@@ -38,6 +38,7 @@ const app = await createLocalApp({
           text: "질문을 고른 네 선택이 기록에 남아 있어. 다음의 시도도 기다릴게.",
           evidenceIds: [sources[0].evidenceId],
           layout: "stack",
+          topic: "깨달은 점",
         },
       ];
     },

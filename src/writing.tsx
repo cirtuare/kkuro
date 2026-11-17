@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
+// 편지 문단 주제 순서 (AI 편지만 topic이 있다)
+const TOPICS = ["한 일", "깨달은 점", "배운 점", "앞으로"];
 import { api, type Draft } from "./api";
 import {
   Button,
@@ -167,6 +169,12 @@ export function LetterPage({
     [busy, setBusy] = useState(false),
     [saved, setSaved] = useState(false);
   const l = data?.letter;
+  // 주제가 있으면 주제 순서로 묶어 보여준다 (정렬은 안정적이라 같은 주제 안의 순서는 그대로)
+  const shown = blocks.some((b) => b.topic)
+    ? [...blocks].sort(
+        (a, b) => TOPICS.indexOf(a.topic) - TOPICS.indexOf(b.topic),
+      )
+    : blocks;
   useEffect(() => {
     if (l && !editing) {
       setBlocks(l.blocks);
@@ -252,73 +260,79 @@ export function LetterPage({
                 alt=""
               />
               <p className="letter-to">To. {nickname}</p>
-              {blocks.map((b, index) => (
-                <section className="letter-block" key={b.id}>
-                  {b.sourceStatus === "unavailable" ? (
-                    <p className="notice">
-                      연결 자료를 더 이상 볼 수 없어 이 문단을 사용할 수 없어요.
-                    </p>
-                  ) : (
-                    <>
-                      {b.questions?.map((q: string) => (
-                        <p className="letter-question" key={q}>
-                          꾸로의 질문 · {q}
-                        </p>
-                      ))}
-                      {editing ? (
-                        <label>
-                          편지 {index + 1}번째 문단
-                          <textarea
-                            value={b.text}
-                            maxLength={5000}
-                            onChange={(e) =>
-                              setBlocks(
-                                blocks.map((x) =>
-                                  x.id === b.id
-                                    ? { ...x, text: e.target.value }
-                                    : x,
-                                ),
-                              )
-                            }
-                          />
-                        </label>
-                      ) : (
-                        <p>{b.text}</p>
-                      )}
-                      {b.sourceStatus === "review_required" && (
-                        <p className="notice">
-                          원본이 바뀌었어요. 아래 자료를 다시 확인해주세요.
-                        </p>
-                      )}
-                      <div className="tag-row">
-                        {b.evidenceIds.map((key: string, i: number) => (
-                          <button
-                            className="text-button"
-                            key={key}
-                            onClick={() => go(`/evidence/${key}`)}
-                          >
-                            관련 자료 {i + 1}
-                          </button>
-                        ))}
-                      </div>
-                      <label className="check-label">
-                        <input
-                          type="checkbox"
-                          checked={selected.includes(b.id)}
-                          onChange={(e) => {
-                            setSaved(false);
-                            setSelected(
-                              e.target.checked
-                                ? [...selected, b.id]
-                                : selected.filter((x) => x !== b.id),
-                            );
-                          }}
-                        />
-                        웹사이트에 담을 문단
-                      </label>
-                    </>
+              {shown.map((b, index) => (
+                <Fragment key={b.id}>
+                  {b.topic && b.topic !== shown[index - 1]?.topic && (
+                    <h2 className="letter-topic">{b.topic}</h2>
                   )}
-                </section>
+                  <section className="letter-block">
+                    {b.sourceStatus === "unavailable" ? (
+                      <p className="notice">
+                        연결 자료를 더 이상 볼 수 없어 이 문단을 사용할 수
+                        없어요.
+                      </p>
+                    ) : (
+                      <>
+                        {b.questions?.map((q: string) => (
+                          <p className="letter-question" key={q}>
+                            꾸로의 질문 · {q}
+                          </p>
+                        ))}
+                        {editing ? (
+                          <label>
+                            편지 {index + 1}번째 문단
+                            <textarea
+                              value={b.text}
+                              maxLength={5000}
+                              onChange={(e) =>
+                                setBlocks(
+                                  blocks.map((x) =>
+                                    x.id === b.id
+                                      ? { ...x, text: e.target.value }
+                                      : x,
+                                  ),
+                                )
+                              }
+                            />
+                          </label>
+                        ) : (
+                          <p>{b.text}</p>
+                        )}
+                        {b.sourceStatus === "review_required" && (
+                          <p className="notice">
+                            원본이 바뀌었어요. 아래 자료를 다시 확인해주세요.
+                          </p>
+                        )}
+                        <div className="tag-row">
+                          {b.evidenceIds.map((key: string, i: number) => (
+                            <button
+                              className="text-button"
+                              key={key}
+                              onClick={() => go(`/evidence/${key}`)}
+                            >
+                              관련 자료 {i + 1}
+                            </button>
+                          ))}
+                        </div>
+                        <label className="check-label">
+                          <input
+                            type="checkbox"
+                            checked={selected.includes(b.id)}
+                            onChange={(e) => {
+                              setSaved(false);
+                              setSelected(
+                                e.target.checked
+                                  ? [...selected, b.id]
+                                  : selected.filter((x) => x !== b.id),
+                              );
+                            }}
+                          />
+                          웹사이트에 담을 문단
+                        </label>
+                      </>
+                    )}
+                  </section>
+                </Fragment>
               ))}
               <p className="letter-sign">
                 {new Date(l.createdAt ?? Date.now()).toLocaleDateString(

@@ -129,6 +129,26 @@ test("letter and compose reject invented evidence, malformed blocks and unfinish
   const sources = [
     { evidenceId: "source-1", text: "나는 질문을 골랐다.", version: 1 },
   ];
+  // 편지는 문단 주제를 받아 보관하고, 목록에 없는 주제는 거절한다
+  const withTopic = {
+    text: "배운 점",
+    evidenceIds: ["source-1"],
+    layout: "stack",
+  };
+  const topical = createOpenRouter({
+    apiKey: "test",
+    fetchImpl: async () =>
+      reply(JSON.stringify({ blocks: [{ ...withTopic, topic: "배운 점" }] })),
+  });
+  assert.equal((await topical.letter({ sources }))[0].topic, "배운 점");
+  const wrongTopic = createOpenRouter({
+    apiKey: "test",
+    fetchImpl: async () =>
+      reply(JSON.stringify({ blocks: [{ ...withTopic, topic: "잡담" }] })),
+  });
+  await assert.rejects(wrongTopic.letter({ sources }), {
+    code: "AI_INVALID_RESPONSE",
+  });
   for (const method of ["letter", "compose"]) {
     let payload;
     const good = {

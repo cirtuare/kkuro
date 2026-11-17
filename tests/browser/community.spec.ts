@@ -155,6 +155,7 @@ test("growth letter, AI editor, saved draft recovery and notification preference
       { exact: true },
     ),
   ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "깨달은 점" })).toBeVisible();
   await page.getByLabel("웹사이트에 담을 문단").check();
   await page
     .getByRole("button", { name: "선택한 문단으로 웹사이트 작성" })
