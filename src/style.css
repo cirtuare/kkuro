@@ -3093,3 +3093,35 @@ strong {
   font-size: 18px;
   color: var(--primary);
 }
+
+.mood-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.mood-chips button {
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: white;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 500;
+}
+.mood-chips button[aria-checked="true"] {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: white;
+}
+.trigger-label {
+  margin: 0 0 6px 16px;
+}
+.trigger-chips {
+  margin-bottom: 12px;
+}
+
+.letter-moods {
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-size: 14px;
+}

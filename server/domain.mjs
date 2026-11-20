@@ -241,6 +241,10 @@ export function domain(store) {
       patch.tagIds = tags(body.tagIds ?? [], user);
     if (create || body.activityDate !== undefined)
       patch.activityDate = date(body.activityDate);
+    if (kind === "record" && (create || body.mood !== undefined))
+      patch.mood = body.mood
+        ? choice(body.mood, Object.keys(MOODS), "감정")
+        : "";
     if (create || body.visibility !== undefined)
       patch.visibility = choice(
         body.visibility ?? "private",
@@ -318,6 +322,14 @@ export function domain(store) {
       }),
     };
   }
+  // 감정 칩 (교수 면담 U26/U28): 기록에 붙이고, 직접 회고의 첫 질문을 감정에서 만든다
+  const MOODS = {
+    뿌듯해요: "뿌듯했구나! 어떤 점이 제일 뿌듯했어?",
+    재밌어요: "재밌었구나! 어떤 순간이 제일 재밌었어?",
+    힘들어요: "힘들었구나. 어떤 점이 제일 힘들었어?",
+    막막해요: "막막했구나. 어디서 막혔는지 짧게 말해줄래?",
+    아쉬워요: "아쉬웠구나. 어떤 점이 아쉬웠어?",
+  };
   const questionTexts = [
     "그날 어떤 활동을 했어? 가장 기억에 남는 순간부터 들려줘.",
     "그 과정에서 네가 맡은 일은 뭐였어?",
@@ -403,7 +415,9 @@ export function domain(store) {
         questionSource: generated ? "ai" : "manual",
         ...(generated
           ? { questions: generated.questions, aiModel: generated.model }
-          : {}),
+          : record?.mood
+            ? { questions: [MOODS[record.mood], ...questionTexts.slice(1)] }
+            : {}),
       });
       if (prompt)
         store.save(

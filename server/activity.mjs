@@ -860,6 +860,18 @@ export function activity({
       return {
         letter: {
           ...l,
+          // 이 기간에 고른 감정 횟수 (교수 면담 U31 1단계)
+          moods: store
+            .list("record")
+            .filter(
+              (r) =>
+                r.ownerId === user.id &&
+                !r.deletedAt &&
+                r.mood &&
+                r.activityDate >= l.from &&
+                r.activityDate <= l.to,
+            )
+            .reduce((m, r) => ({ ...m, [r.mood]: (m[r.mood] ?? 0) + 1 }), {}),
           blocks: (l.blocks ?? []).map((b) => {
             const sourceStatus = b.evidenceIds.some(
               (key) => rendered.evidenceStatus[key] === "unavailable",

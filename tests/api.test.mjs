@@ -880,3 +880,43 @@ test("AI paths need explicit consent that can be revoked; manual paths never do"
     422,
   );
 });
+test("mood chip: only known moods, kept on update, and seeds the first manual question", async (t) => {
+  const { call, user, record } = await setup(t);
+  const alice = await user("alice");
+  const source = await record(alice);
+  const make = (mood) =>
+    call(
+      "POST",
+      "/records",
+      {
+        uploadIds: source.uploadIds,
+        activityDate: source.activityDate,
+        mood,
+      },
+      alice.cookie,
+    );
+  assert.equal((await make("신남")).statusCode, 422);
+  const ok = await make("뿌듯해요");
+  assert.equal(ok.statusCode, 201, ok.body);
+  const rec = ok.json().record;
+  assert.equal(rec.mood, "뿌듯해요");
+  const start = (
+    await call(
+      "POST",
+      "/reflection-sessions",
+      { recordId: rec.id },
+      alice.cookie,
+    )
+  ).json();
+  assert.match(start.question.text, /뿌듯했구나/);
+  // 감정 없는 기록은 이전처럼 기본 첫 질문
+  const plain = (
+    await call(
+      "POST",
+      "/reflection-sessions",
+      { recordId: source.id },
+      alice.cookie,
+    )
+  ).json();
+  assert.match(plain.question.text, /그날 어떤 활동/);
+});

@@ -260,6 +260,42 @@ export function Segmented({
     </div>
   );
 }
+// 감정 칩 (교수 면담 U25·U26): 기록의 최소 정보 단위
+export const MOODS = [
+  "뿌듯해요",
+  "재밌어요",
+  "힘들어요",
+  "막막해요",
+  "아쉬워요",
+];
+export function MoodPicker({
+  value,
+  onChange,
+  label = "지금 기분은 어때?",
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  label?: string;
+}) {
+  return (
+    <div className="field">
+      <span className="field-label">{label}</span>
+      <div className="mood-chips" role="radiogroup" aria-label={label}>
+        {MOODS.map((m) => (
+          <button
+            type="button"
+            role="radio"
+            aria-checked={value === m}
+            key={m}
+            onClick={() => onChange(m)}
+          >
+            {m}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
 export function Sheet({
   onClose,
   children,

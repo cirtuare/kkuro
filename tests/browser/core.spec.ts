@@ -83,11 +83,14 @@ test("photo → reflection → saved website → revocable public share, desktop
   await page.getByLabel("새 프로젝트 태그").fill("인터뷰연습");
   await page.getByRole("button", { name: "추가", exact: true }).click();
   await expect(page.getByRole("button", { name: "#인터뷰연습" })).toBeVisible();
+  await page.getByRole("radio", { name: "뿌듯해요" }).click();
   await page.getByRole("button", { name: "기록에 저장하기" }).click();
   await expect(
     page.getByRole("heading", { name: "기록 상세", exact: true }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "꾸로와 돌아보기" }).click();
+  await page
+    .getByRole("button", { name: "이 기록 돌아보기", exact: true })
+    .click();
   await page.getByRole("button", { name: "이 기록 돌아보기" }).click();
   for (const text of [
     "나는 친구와 인터뷰 질문을 읽어봤어.",
@@ -101,9 +104,7 @@ test("photo → reflection → saved website → revocable public share, desktop
       page.locator(".message.mine").getByText(text, { exact: true }),
     ).toBeVisible();
   }
-  await page
-    .getByRole("button", { name: "내 이야기로 웹사이트 만들기" })
-    .click();
+  await page.getByRole("button", { name: "나의 웹사이트" }).click();
   await page.getByRole("button", { name: "첫 웹사이트 만들기" }).click();
   await page
     .getByLabel("직접 써보기")
@@ -164,9 +165,6 @@ test("photo → reflection → saved website → revocable public share, desktop
     "background-image",
     /cover-04\.webp/,
   );
-  await publicPage.screenshot({
-    path: "/private/tmp/claude-501/-Users-sumin-dev-courses-reverse/013d8a4e-1df2-4211-8b1f-2b3c06ee8edd/scratchpad/cover-public.png",
-  });
   await publicPage.screenshot({
     path: "design/screenshots/public-site.png",
     fullPage: true,

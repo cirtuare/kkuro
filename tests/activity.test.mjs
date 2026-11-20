@@ -626,6 +626,10 @@ test("letter blocks and evidence carry the question an answer responded to, and 
   const alice = await user("alice"),
     bob = await user("bob");
   const r = await record(alice, { caption: "회의 사진" });
+  ok(
+    await call("PATCH", `/records/${r.id}`, { mood: "힘들어요" }, alice.cookie),
+    200,
+  );
   const start = ok(
     await call(
       "POST",
@@ -670,6 +674,8 @@ test("letter blocks and evidence carry the question an answer responded to, and 
     await call("GET", `/letters/${letter.letterId}`, undefined, alice.cookie),
   ).letter;
   assert.ok(ready.seenAt);
+  // 편지 기간에 고른 감정 횟수 (U31)
+  assert.deepEqual(ready.moods, { 힘들어요: 1 });
   assert.ok(
     ok(await call("GET", "/letters", undefined, alice.cookie)).items.find(
       (l) => l.id === letter.letterId,

@@ -149,9 +149,12 @@ export function Archive() {
           과정 기록·결과물·회고를 모아 보는 곳이에요. 웹사이트는 '나의
           웹사이트'에서 이 기록들을 골라 만들어요.
         </p>
-        <button className="text-button" onClick={() => go("/site")}>
-          이 기록들로 웹사이트 만들기 →
-        </button>
+        {/* 기록이 어느 정도 쌓였을 때만 권한다 (교수 면담 U30) */}
+        {(data?.items.length ?? 0) >= 5 && (
+          <button className="text-button" onClick={() => go("/site")}>
+            이 기록들로 웹사이트 만들기 →
+          </button>
+        )}
         <div className="chips">
           {kinds.map(([value, label]) => (
             <button

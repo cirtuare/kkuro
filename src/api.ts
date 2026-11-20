@@ -90,6 +90,7 @@ export type Source = {
   version: number;
   evidenceId: string;
   caption?: string;
+  mood?: string;
   text?: string;
   title?: string;
   url?: string;

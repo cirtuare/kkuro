@@ -35,6 +35,8 @@ import {
   Header,
   Steps,
   LabeledIcon,
+  MoodPicker,
+  MOODS,
   sourceTitle,
   dateLabel,
   AiConsentHost,
@@ -267,6 +269,7 @@ function SourceCard({ source }: { source: Source }) {
           {source.visibility === "participants"
             ? " · 함께한 친구와 보기"
             : " · 나만 보기"}
+          {source.mood ? ` · ${source.mood}` : ""}
         </span>
       </div>
       <button
@@ -289,7 +292,7 @@ function SourceCard({ source }: { source: Source }) {
         {source.kind !== "artifact" && (
           <LabeledIcon
             icon="spark"
-            label="꾸로와 돌아보기"
+            label="이 기록 돌아보기"
             onClick={() => go(`/messages?record=${source.id}`)}
           />
         )}
@@ -381,6 +384,23 @@ function Feed() {
         <button className="quick-post" onClick={() => go("/records/new")}>
           <Icon name="plus" /> 오늘의 순간을 남겨볼까?
         </button>
+        {/* 언제 기록하면 되는지 계기를 준다 (교수 면담 U25) */}
+        <p className="helper trigger-label">이럴 때 남겨봐</p>
+        <div
+          className="chips wrap trigger-chips"
+          role="group"
+          aria-label="이럴 때 남겨봐"
+        >
+          {MOODS.map((m) => (
+            <button
+              key={m}
+              className="chip"
+              onClick={() => go(`/records/new?mood=${encodeURIComponent(m)}`)}
+            >
+              {m}
+            </button>
+          ))}
+        </div>
         <ErrorBox message={error || moreError} />
         {error && (
           <Button secondary onClick={reload}>
@@ -423,6 +443,10 @@ function SourceForm({
   const [tagIds, setTagIds] = useState<string[]>([]);
   const [tagName, setTagName] = useState("");
   const [visibility, setVisibility] = useState("private");
+  const [mood, setMood] = useState(() => {
+    const m = new URLSearchParams(location.search).get("mood") ?? "";
+    return MOODS.includes(m) ? m : "";
+  });
   const [sourceRecordIds, setSourceRecordIds] = useState<string[]>([]);
   const [linkNote, setLinkNote] = useState("");
   const linkedRecords = usePaged<Source>("/me/records");
@@ -447,6 +471,7 @@ function SourceForm({
           setTagIds(s.tagIds);
           setKeepUploads(s.uploadIds);
           setVisibility(s.visibility);
+          setMood(s.mood ?? "");
           setSourceRecordIds(s.sourceRecordIds ?? []);
         })
         .catch((e) => setError(e.message));
@@ -470,6 +495,12 @@ function SourceForm({
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (sourceId && !source) return;
+    if (kind === "record" && !sourceId && !mood) {
+      setError(
+        "지금 기분을 하나 골라줘. 나중에 이 기록이 왜 남았는지 떠올리기 쉬워져.",
+      );
+      return;
+    }
     setBusy(true);
     setError("");
     try {
@@ -486,6 +517,7 @@ function SourceForm({
       setProgress("기록 저장 중");
       const body = {
         caption,
+        ...(kind === "record" ? { mood } : {}),
         title,
         url: link,
         activityDate,
@@ -592,6 +624,7 @@ function SourceForm({
               ))}
             </div>
           )}
+          {kind === "record" && <MoodPicker value={mood} onChange={setMood} />}
           {kind === "artifact" && (
             <>
               <p className="helper">
@@ -845,21 +878,7 @@ function Detail({
                   ))}
                 {s.ownerId === user.id && (
                   <div className="detail-actions">
-                    <Button
-                      secondary
-                      onClick={async () => {
-                        try {
-                          const r = await api("/site-drafts", "POST", {
-                            evidenceIds: [s.evidenceId],
-                          });
-                          go(`/site/edit/${r.draft.id}`);
-                        } catch (e) {
-                          setActionError((e as Error).message);
-                        }
-                      }}
-                    >
-                      웹사이트에 담기 <Icon name="globe" size={18} />
-                    </Button>
+                    {/* 기록 한 건마다 웹사이트를 권하지 않는다 (교수 면담 U30) */}
                     {remove ? (
                       <div className="confirm-box">
                         <p>
@@ -1297,8 +1316,8 @@ function Messages({ user, recordId }: { user: User; recordId?: string }) {
                 <img src="/design/kkuro-pose-c.svg" alt="" />
                 <strong>오늘 질문 3개를 모두 이야기했어</strong>
                 <small>
-                  나눈 이야기는 '내 기록'에 남았어. 이어서 웹사이트로 만들어
-                  볼까?
+                  나눈 이야기는 '내 기록'에 남았어. 다음에도 마음이 움직이는
+                  순간이 오면 남겨줘.
                 </small>
               </div>
             )}
@@ -1343,11 +1362,6 @@ function Messages({ user, recordId }: { user: User; recordId?: string }) {
               <button className="chip" onClick={() => start()} disabled={busy}>
                 {recordId ? "이 기록 돌아보기" : "새로운 회고 시작하기"}
               </button>
-              {data?.answers.length > 0 && (
-                <button className="chip" onClick={() => go("/site")}>
-                  내 이야기로 웹사이트 만들기
-                </button>
-              )}
             </div>
             <form
               className="dm-composer"

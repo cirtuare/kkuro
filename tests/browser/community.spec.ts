@@ -186,7 +186,9 @@ test("growth letter, AI editor, saved draft recovery and notification preference
   await page.reload();
   await expect(page.getByLabel("질문 요일")).toHaveValue("2");
   await page.goto(`/records/${r.id}`);
-  await page.getByRole("button", { name: "꾸로와 돌아보기" }).click();
+  await page
+    .getByRole("button", { name: "이 기록 돌아보기", exact: true })
+    .click();
   await page
     .getByRole("button", { name: "이 기록 돌아보기", exact: true })
     .click();

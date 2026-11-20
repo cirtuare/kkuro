@@ -260,6 +260,14 @@ export function LetterPage({
                 alt=""
               />
               <p className="letter-to">To. {nickname}</p>
+              {Object.keys(l.moods ?? {}).length > 0 && (
+                <p className="letter-moods">
+                  이 기간 네 마음 ·{" "}
+                  {Object.entries(l.moods)
+                    .map(([m, n]) => `${m} ${n}번`)
+                    .join(" · ")}
+                </p>
+              )}
               {shown.map((b, index) => (
                 <Fragment key={b.id}>
                   {b.topic && b.topic !== shown[index - 1]?.topic && (
