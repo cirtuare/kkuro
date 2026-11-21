@@ -132,7 +132,7 @@ test("two people accept a shared record, comment, react, exchange DM, report and
   await b.close();
 });
 
-test("growth letter, AI editor, saved draft recovery and notification preferences work in the UI", async ({
+test("growth letter, reflection edit and notification preferences work in the UI", async ({
   browser,
 }) => {
   const context = await browser.newContext(),
@@ -140,11 +140,7 @@ test("growth letter, AI editor, saved draft recovery and notification preference
   await signup(context, "browser-writer");
   const r = await seed(context);
   await page.goto("/letters");
-  await page.getByRole("button", { name: "새 편지 만들기" }).click();
-  await page.getByLabel("시작일").fill("2026-11-01");
-  await page.getByLabel("종료일").fill("2026-11-30");
-  await page.getByRole("radio", { name: "AI와 성장 돌아보기" }).click();
-  await page.getByRole("button", { name: "이 기간의 편지 만들기" }).click();
+  await page.getByRole("button", { name: "편지 받기" }).click();
   // 처음 AI를 쓰면 한 번 동의를 받는다 (무엇이/누가/보관 3줄)
   await expect(page.getByText("무엇이 가나요")).toBeVisible();
   await expect(page.getByText("보관은요")).toBeVisible();
@@ -156,35 +152,12 @@ test("growth letter, AI editor, saved draft recovery and notification preference
     ),
   ).toBeVisible();
   await expect(page.getByRole("heading", { name: "깨달은 점" })).toBeVisible();
-  await page.getByLabel("웹사이트에 담을 문단").check();
-  await page
-    .getByRole("button", { name: "선택한 문단으로 웹사이트 작성" })
-    .click();
-  await page
-    .getByLabel("도우미에게 부탁하기")
-    .fill("내가 한 일을 중심으로 정리해줘");
-  await page.getByRole("button", { name: "AI에게 구성 요청" }).click();
-  await expect(page.getByLabel("직접 써보기")).toHaveValue(
-    "함께 질문을 고르며 내 역할을 발견했습니다.",
-  );
-  const editUrl = page.url();
-  await page.goto("/site");
-  await page
-    .getByRole("button", {
-      name: /함께 질문을 고르며 내 역할을 발견했습니다.*이어서 작성/,
-    })
-    .click();
-  await expect(page).toHaveURL(editUrl);
-  await page.getByRole("button", { name: "저장 전 미리보기" }).click();
-  await page.getByRole("button", { name: "이대로 웹사이트 저장" }).click();
-  await expect(page.getByText("저장된 버전 1")).toBeVisible();
   await page.goto("/preferences");
-  await page.getByLabel("주간 질문 받기", { exact: true }).check();
-  await page.getByLabel("질문 요일").selectOption("2");
+  await page.getByLabel("새 DM 알림 받기").uncheck();
   await page.getByRole("button", { name: "알림 설정 저장" }).click();
   await expect(page.getByRole("button", { name: "저장했어요" })).toBeVisible();
   await page.reload();
-  await expect(page.getByLabel("질문 요일")).toHaveValue("2");
+  await expect(page.getByLabel("새 DM 알림 받기")).not.toBeChecked();
   await page.goto(`/records/${r.id}`);
   await page
     .getByRole("button", { name: "이 기록 돌아보기", exact: true })

@@ -23,15 +23,6 @@ const app = await createLocalApp({
         "다음에는 무엇을 바꿀까?",
       ];
     },
-    async compose({ sources }) {
-      return [
-        {
-          text: "함께 질문을 고르며 내 역할을 발견했습니다.",
-          evidenceIds: [sources[0].evidenceId],
-          layout: "split",
-        },
-      ];
-    },
     async letter({ sources }) {
       return [
         {

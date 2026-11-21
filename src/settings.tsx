@@ -45,11 +45,7 @@ export function Preferences() {
     <>
       <Header title="질문과 알림" back="/profile" />
       <main className="page-content">
-        <p className="page-intro">
-          질문도 내 리듬에 맞게.
-          <br />
-          쉬고 싶을 땐 잠시 멈춰도 괜찮아.
-        </p>
+        <p className="page-intro">꼭 필요한 것만 켜 둘 수 있어.</p>
         <ErrorBox message={error || failure} />
         {!form ? (
           <Loading />
@@ -63,42 +59,6 @@ export function Preferences() {
               />
               기록을 남기면 꾸로 질문 받기
             </label>
-            <label className="check-label">
-              <input
-                type="checkbox"
-                checked={form.weeklyEnabled}
-                onChange={(e) => field("weeklyEnabled", e.target.checked)}
-              />
-              주간 질문 받기
-            </label>
-            {form.weeklyEnabled && (
-              <div className="two-fields">
-                <label>
-                  질문 요일
-                  <select
-                    value={form.weekday}
-                    onChange={(e) => field("weekday", Number(e.target.value))}
-                  >
-                    {["월", "화", "수", "목", "금", "토", "일"].map(
-                      (day, i) => (
-                        <option value={i} key={day}>
-                          {day}요일
-                        </option>
-                      ),
-                    )}
-                  </select>
-                </label>
-                <label>
-                  질문 시간
-                  <input
-                    type="time"
-                    value={form.localTime}
-                    onChange={(e) => field("localTime", e.target.value)}
-                    required
-                  />
-                </label>
-              </div>
-            )}
             <label className="check-label">
               <input
                 type="checkbox"
@@ -121,53 +81,6 @@ export function Preferences() {
               켜면 고른 기록의 글과 활동일, 꾸로와 나눈 대화 글이 외부 AI
               서비스로 가요(사진·파일은 제외). 끄면 직접 쓰는 기능만 써요.
             </p>
-            <label className="check-label">
-              <input
-                type="checkbox"
-                checked={!!form.pausedUntil}
-                onChange={(e) =>
-                  field(
-                    "pausedUntil",
-                    e.target.checked
-                      ? new Date(Date.now() + 7 * 86400000).toISOString()
-                      : null,
-                  )
-                }
-              />
-              질문과 알림 일주일 쉬기
-            </label>
-            {form.pausedUntil && (
-              <p className="helper">
-                {new Date(form.pausedUntil).toLocaleDateString("ko-KR")}까지
-                쉬어요.
-              </p>
-            )}
-            <details className="manage">
-              <summary>방해 금지 시간</summary>
-              <div className="two-fields">
-                <label>
-                  시작
-                  <input
-                    type="time"
-                    value={form.quietStart ?? ""}
-                    onChange={(e) =>
-                      field("quietStart", e.target.value || null)
-                    }
-                  />
-                </label>
-                <label>
-                  끝
-                  <input
-                    type="time"
-                    value={form.quietEnd ?? ""}
-                    onChange={(e) => field("quietEnd", e.target.value || null)}
-                  />
-                </label>
-              </div>
-              <p className="helper">
-                이 시간에는 알림을 모아두었다가 나중에 보여줘요.
-              </p>
-            </details>
             <Button type="submit" disabled={busy}>
               {saved ? "저장했어요" : "알림 설정 저장"}
             </Button>
@@ -421,8 +334,8 @@ export function CloseAccount({ user }: { user: User }) {
         <div className="confirm-box">
           <h2>계정 이용을 끝낼까요?</h2>
           <p>
-            내 기록·회고·웹사이트·파일이 삭제되고 공유 링크가 종료돼요. 공동
-            기록 연결도 끊어지며 복구할 수 없어요.
+            내 기록·회고·편지·파일이 삭제돼요. 공동 기록 연결도 끊어지며 복구할
+            수 없어요.
           </p>
           <label className="check-label">
             <input

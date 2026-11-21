@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, setAiAsker, type Source } from "./api";
 export function go(path: string) {
   if (!window.dispatchEvent(new Event("before-navigate", { cancelable: true })))
@@ -86,41 +86,6 @@ export function usePaged<T = any>(path: string) {
   }
   return { data, error: error || moreError, reload, more, busy };
 }
-export type Sticker = { e: string; x: number; y: number };
-export type Theme = { color: string; stickers: Sticker[]; cover?: string };
-// 표지 프리셋: public/design/cover-NN.webp. dark=true면 제목을 짙은 남색으로 (대비 4.5:1 확인된 값)
-export const COVERS = [
-  { id: "01", name: "새벽 파랑", dark: false },
-  { id: "02", name: "구름 하늘", dark: true },
-  { id: "03", name: "파랑 점무늬", dark: false },
-  { id: "04", name: "밤바다", dark: false },
-  { id: "05", name: "노을", dark: true },
-  { id: "06", name: "버터 줄무늬", dark: true },
-  { id: "07", name: "숲 초록", dark: false },
-  { id: "08", name: "모눈 종이", dark: true },
-];
-export const DEFAULT_THEME: Theme = { color: "#2b52a3", stickers: [] };
-const rgb = (h: string) =>
-  [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
-const hex = (c: number[]) =>
-  "#" + c.map((v) => v.toString(16).padStart(2, "0")).join("");
-const luminance = (c: number[]) => {
-  const [r, g, b] = c.map((v) => {
-    v /= 255;
-    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-};
-// Any picked color works: darken it until white text on it is readable (>=4.5:1), tint it for backgrounds.
-export const themeStyle = (t?: Theme) => {
-  let c = rgb(t?.color ?? DEFAULT_THEME.color);
-  const tint = c.map((v) => Math.round(v + (255 - v) * 0.72));
-  while (luminance(c) > 0.18) c = c.map((v) => Math.round(v * 0.92));
-  return {
-    "--primary": hex(c),
-    "--secondary": hex(tint),
-  } as React.CSSProperties;
-};
 export function Icon({ name, size = 22 }: { name: string; size?: number }) {
   const paths: Record<string, ReactNode> = {
     home: (
@@ -412,24 +377,6 @@ export function Empty({
       <p>{children}</p>
       {action}
     </div>
-  );
-}
-// 웹사이트 만들기: 글 쓰기 → 미리보기 후 저장 → 공유 링크 (UT U5)
-export const SITE_STEPS = ["글 쓰기", "미리보기 후 저장", "공유 링크"];
-export function Steps({ current }: { current: number }) {
-  return (
-    <ol className="steps" aria-label="웹사이트 만들기 단계">
-      {SITE_STEPS.map((label, i) => (
-        <li
-          key={label}
-          className={i === current ? "current" : i < current ? "done" : ""}
-          aria-current={i === current ? "step" : undefined}
-        >
-          <b>{i + 1}</b>
-          {label}
-        </li>
-      ))}
-    </ol>
   );
 }
 // 아이콘 옆에 글자를 붙인 헤더·카드 버튼 (UT U2·U3)

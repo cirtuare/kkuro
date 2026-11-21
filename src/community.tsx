@@ -252,8 +252,6 @@ export function SourceExtras({
   const evidence = usePaged<Source>(
     "/me/materials?kinds=record,artifact,reflection",
   );
-  const [external, setExternal] = useState<any>();
-  const [allowed, setAllowed] = useState<string[]>([]);
   const [pickedScope, setScope] = useState("");
   const scope = source.tags?.some((t) => t.id === pickedScope)
     ? pickedScope
@@ -263,14 +261,6 @@ export function SourceExtras({
     setRole(details.contribution?.role ?? "");
     setReason(details.contribution?.reason ?? "");
   }, [details.contribution]);
-  useEffect(() => {
-    api(`/${plural}/${source.id}/visibility`)
-      .then((r) => {
-        setExternal(r.externalUse);
-        setAllowed(r.externalUse.allowedUserIds ?? []);
-      })
-      .catch((e) => setError(e.message));
-  }, [plural, source.id]);
   async function act(run: () => Promise<unknown>, message: string) {
     setBusy(true);
     setError("");
@@ -476,85 +466,8 @@ export function SourceExtras({
             </Button>
           </form>
         )}
-        {owner && (
-          <div className="stack-form">
-            <h2>친구의 웹사이트 공유</h2>
-            <p className="helper">
-              함께한 친구가 이 자료를 자기 웹사이트에 담아 링크로 공유해도
-              되는지 정해요.
-            </p>
-            <label>
-              친구의 웹사이트 공유
-              <select
-                value={external?.mode ?? "owner_only"}
-                onChange={(e) =>
-                  setExternal({ ...external, mode: e.target.value })
-                }
-              >
-                <option value="owner_only">나만 공유할 수 있어요</option>
-                <option value="accepted_participants">
-                  함께한 친구 모두 허용
-                </option>
-                <option value="selected_participants">고른 친구만 허용</option>
-              </select>
-            </label>
-            {external?.mode === "selected_participants" && (
-              <div className="check-list">
-                {details.participants?.map((p: any) => (
-                  <label key={p.id}>
-                    <input
-                      type="checkbox"
-                      checked={allowed.includes(p.id)}
-                      onChange={(e) =>
-                        setAllowed(
-                          e.target.checked
-                            ? [...allowed, p.id]
-                            : allowed.filter((x) => x !== p.id),
-                        )
-                      }
-                    />
-                    {p.nickname}
-                  </label>
-                ))}
-              </div>
-            )}
-            <Button
-              secondary
-              disabled={busy}
-              onClick={() =>
-                act(
-                  () =>
-                    api(
-                      `/${plural}/${source.id}/external-use-permissions`,
-                      "PUT",
-                      {
-                        mode: external?.mode ?? "owner_only",
-                        allowedUserIds: allowed,
-                      },
-                    ),
-                  "웹사이트 공유 설정을 저장했어요.",
-                )
-              }
-            >
-              웹사이트 공유 설정 저장
-            </Button>
-          </div>
-        )}
         {!owner && (
           <div className="button-row">
-            <Button
-              secondary
-              onClick={() =>
-                act(async () => {
-                  const r = await api("/site-drafts", "POST", {
-                    evidenceIds: [source.evidenceId],
-                  });
-                  go(`/site/edit/${r.draft.id}`);
-                }, "")
-              }
-            >
-              내 웹사이트에 담기
-            </Button>
             {source.kind === "record" && (
               <Button
                 secondary

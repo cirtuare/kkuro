@@ -56,22 +56,22 @@
 | API-041 | 내 성장 편지 목록 | GET | `/letters` | 구현 |
 | API-042 | 성장 편지 본문 | GET | `/letters/{letterId}` | 구현 |
 | API-043 | 편지 정정과 숨기기 | PATCH | `/letters/{letterId}` | 구현 |
-| API-044 | 나의 웹사이트 조회 | GET | `/me/site` | 구현 |
-| API-045 | 프로젝트와 시기별 보기 | GET | `/me/site/chapters` | 구현 |
-| API-046 | 웹사이트 초안 열기 | POST | `/site-drafts` | 구현 |
-| API-047 | 자료 선택과 입력 저장 | PATCH | `/site-drafts/{draftId}/inputs` | 구현 |
-| API-048 | 직접 편집과 섹션 구성 | PATCH | `/site-drafts/{draftId}/sections/{sectionId}` | 구현 |
-| API-049 | 작성 중 미리보기 | GET | `/site-drafts/{draftId}/preview` | 구현 |
-| API-050 | 작성한 웹사이트 저장 | POST | `/site-drafts/{draftId}/apply` | 구현 |
-| API-051 | 도우미 페이지 구성 | POST | `/site-drafts/{draftId}/compose` | 구현 |
-| API-052 | 초안과 도우미 진행 조회 | GET | `/site-drafts/{draftId}` | 구현 |
-| API-053 | 도우미 수정 요청 | POST | `/site-drafts/{draftId}/assistant-messages` | 구현 |
+| API-044 | 나의 웹사이트 조회 | GET | `/me/site` | 제거(웹사이트 삭제) |
+| API-045 | 프로젝트와 시기별 보기 | GET | `/me/site/chapters` | 제거(웹사이트 삭제) |
+| API-046 | 웹사이트 초안 열기 | POST | `/site-drafts` | 제거(웹사이트 삭제) |
+| API-047 | 자료 선택과 입력 저장 | PATCH | `/site-drafts/{draftId}/inputs` | 제거(웹사이트 삭제) |
+| API-048 | 직접 편집과 섹션 구성 | PATCH | `/site-drafts/{draftId}/sections/{sectionId}` | 제거(웹사이트 삭제) |
+| API-049 | 작성 중 미리보기 | GET | `/site-drafts/{draftId}/preview` | 제거(웹사이트 삭제) |
+| API-050 | 작성한 웹사이트 저장 | POST | `/site-drafts/{draftId}/apply` | 제거(웹사이트 삭제) |
+| API-051 | 도우미 페이지 구성 | POST | `/site-drafts/{draftId}/compose` | 제거(웹사이트 삭제) |
+| API-052 | 초안과 도우미 진행 조회 | GET | `/site-drafts/{draftId}` | 제거(웹사이트 삭제) |
+| API-053 | 도우미 수정 요청 | POST | `/site-drafts/{draftId}/assistant-messages` | 제거(웹사이트 삭제) |
 | API-054 | 원본 자료 연결 | GET | `/evidence/{evidenceId}` | 구현 |
 | API-055 | 초기 제외: 조회 시 근거 상태 계산 | — | `—` | 통합/초기 제외 |
-| API-056 | 외부 공유 미리보기 | GET | `/me/site/preview` | 구현 |
-| API-057 | 공유 링크 발급 | POST | `/me/site/shares` | 구현 |
-| API-058 | 공유 링크 회수 | DELETE | `/me/site/shares/{shareId}` | 구현 |
-| API-059 | 공유 웹사이트 조회 | GET | `/sites/{shareToken}` | 구현 |
+| API-056 | 외부 공유 미리보기 | GET | `/me/site/preview` | 제거(웹사이트 삭제) |
+| API-057 | 공유 링크 발급 | POST | `/me/site/shares` | 제거(웹사이트 삭제) |
+| API-058 | 공유 링크 회수 | DELETE | `/me/site/shares/{shareId}` | 제거(웹사이트 삭제) |
+| API-059 | 공유 웹사이트 조회 | GET | `/sites/{shareToken}` | 제거(웹사이트 삭제) |
 | API-060 | 내 과정 기록 목록 | GET | `/me/records` | 구현 |
 | API-061 | 내 결과물 목록 | GET | `/me/artifacts` | 구현 |
 | API-062 | 결과물 상세 | GET | `/artifacts/{artifactId}` | 구현 |
@@ -85,8 +85,8 @@
 | API-070 | 기록 공개 범위 조회 | GET | `/records/{recordId}/visibility` | 구현 |
 | API-071 | 원본 공개 범위 변경 | PATCH | `/records/{recordId}/visibility` | 구현 |
 | API-072 | 원본 공개 범위 변경 | PATCH | `/artifacts/{artifactId}/visibility` | 구현 |
-| API-073 | 원본 외부 사용 범위 설정 | PUT | `/records/{recordId}/external-use-permissions` | 구현 |
-| API-074 | 원본 외부 사용 범위 설정 | PUT | `/artifacts/{artifactId}/external-use-permissions` | 구현 |
+| API-073 | 원본 외부 사용 범위 설정 | PUT | `/records/{recordId}/external-use-permissions` | 제거(웹사이트 삭제) |
+| API-074 | 원본 외부 사용 범위 설정 | PUT | `/artifacts/{artifactId}/external-use-permissions` | 제거(웹사이트 삭제) |
 | API-075 | 내 프로필 | GET | `/me` | 구현 |
 | API-076 | 프로필 수정 | PATCH | `/me` | 구현 |
 | API-077 | 로그아웃 | POST | `/auth/logout` | 구현 |
@@ -104,12 +104,14 @@
 
 - `GET /auth/config`
 - `PUT /uploads/:uploadId/content`
-- `GET /me/materials`
 - `GET /artifacts/:id/visibility`
 - `GET /me/notifications`
 - `PATCH /notifications/:id`
 - `GET /me/reflections`
-- `GET /me/site-drafts`
-- `GET /me/site/shares`
 - `GET /assets/:id`
 - `GET /health`
+
+
+> 2026-11-20: 나의 웹사이트·공유 링크·AI 작성 도우미·원본 외부 사용 범위 기능을 삭제했다. 위 '제거' API는 서버에서 더 이상 제공하지 않는다. 대신 `GET /me/projects?days=N`(프로젝트별 기록·감정 집계)을 추가했다. 운영 DB의 기존 `sites`·`shares` 등 표는 남겨 두었다(데이터 삭제 아님).
+
+> 2026-11-21: 프로젝트 API 정리. `GET /me/projects`는 기간 필터 없이 프로젝트(태그)별 `items`(내 기록·결과물의 제목·날짜·기분·대표 사진)와 `share`({token,on,showMoods,hiddenIds})를 준다. 공개 설정: `PUT /me/projects/:tagId/share`(on·showMoods·hiddenIds 토글, 처음 부르면 만들고 링크는 껐다 켜도 같다), `GET /p/:token`(로그인 없이 보기: 공개 켠 프로젝트의 숨기지 않은 기록의 사진·제목·날짜, showMoods면 기분. 본문·회고·댓글·친구·기록 id 제외), `GET /assets/:id?project=:token`(그 프로젝트에 보이는 사진만).

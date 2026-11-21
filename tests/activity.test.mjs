@@ -15,8 +15,8 @@ const ok = (r, status = 200) => {
   return r.json();
 };
 
-test("activity: contracts cover preferences, profile photos, source filters, recovery and selected share materials", async (t) => {
-  const { call, user, record, draft } = await setup(t);
+test("activity: contracts cover preferences, profile photos, source filters, recovery", async (t) => {
+  const { call, user, record } = await setup(t);
   const alice = await user("alice"),
     bob = await user("bob");
   for (const patch of [
@@ -96,18 +96,7 @@ test("activity: contracts cover preferences, profile photos, source filters, rec
       .statusCode,
     200,
   );
-  const r = await record(alice),
-    d = await draft(alice, r.evidenceId);
-  assert.equal(
-    ok(await call("GET", "/me/site-drafts", undefined, alice.cookie)).items[0]
-      .id,
-    d.id,
-  );
-  assert.equal(
-    ok(await call("GET", "/me/materials?kinds=record", undefined, alice.cookie))
-      .items[0].id,
-    r.id,
-  );
+  await record(alice);
   for (const q of [
     "kinds=bogus",
     "from=2026-12-01&to=2026-01-01",
@@ -117,50 +106,6 @@ test("activity: contracts cover preferences, profile photos, source filters, rec
       (await call("GET", `/search?${q}`, undefined, alice.cookie)).statusCode,
       422,
     );
-  ok(
-    await call(
-      "POST",
-      `/site-drafts/${d.id}/apply`,
-      { expectedVersion: d.version, expectedSiteVersion: 0 },
-      alice.cookie,
-    ),
-  );
-  const preview = ok(
-    await call(
-      "GET",
-      `/me/site/preview?siteVersion=1&sectionIds=${d.sectionId}&evidenceIds=`,
-      undefined,
-      alice.cookie,
-    ),
-  );
-  assert.equal(preview.publicSections[0].sources.length, 0);
-  const share = ok(
-    await call(
-      "POST",
-      "/me/site/shares",
-      { previewToken: preview.previewToken, expectedSiteVersion: 1 },
-      alice.cookie,
-    ),
-    201,
-  );
-  const token = share.shareUrl.split("/").at(-1);
-  assert.equal(
-    (await call("GET", `/assets/${r.uploadIds[0]}?share=${token}`)).statusCode,
-    404,
-  );
-  ok(
-    await call(
-      "PATCH",
-      `/records/${r.id}`,
-      { caption: "바뀐 원본" },
-      alice.cookie,
-    ),
-  );
-  assert.equal(
-    ok(await call("GET", `/sites/${token}`)).sections.length,
-    0,
-    "hidden attachments still protect derived text when evidence changes",
-  );
   assert.equal(
     (await call("POST", "/internal/notification-jobs", {}, alice.cookie))
       .statusCode,
@@ -284,8 +229,8 @@ test("scheduled prompts respect timezone, quiet hours, pause, event deduplicatio
   assert.equal(app.store.get(`weekly:${alice.id}:2031-01-02`), null);
 });
 
-test("growth letters save one DM card, limit exported blocks, mask lost evidence and cannot acknowledge stale dependencies", async (t) => {
-  const { app, call, user, record, draft } = await setup(t);
+test("growth letters save one DM card and mask lost evidence", async (t) => {
+  const { app, call, user, record } = await setup(t);
   const alice = await user("alice"),
     bob = await user("bob");
   const r = await record(alice, {
@@ -328,40 +273,6 @@ test("growth letters save one DM card, limit exported blocks, mask lost evidence
     ok(await call("GET", "/letters", undefined, bob.cookie)).items[0].blocks,
     undefined,
   );
-  const selected = ok(
-    await call(
-      "PATCH",
-      `/letters/${l.letterId}`,
-      { selectedBlockIds: [ready.blocks[0].id] },
-      bob.cookie,
-    ),
-  ).letter;
-  const d = await draft(bob, selected.evidenceId);
-  await call(
-    "PATCH",
-    `/records/${r.id}`,
-    { caption: "実験の内容が変わった" },
-    alice.cookie,
-  );
-  const preview = ok(
-    await call("GET", `/site-drafts/${d.id}/preview`, undefined, bob.cookie),
-  );
-  assert.equal(preview.evidenceStatus[selected.evidenceId], "review_required");
-  assert.equal(
-    (
-      await call(
-        "POST",
-        `/site-drafts/${d.id}/apply`,
-        {
-          expectedVersion: d.version,
-          expectedSiteVersion: 0,
-          acknowledgedEvidenceVersions: preview.evidenceVersions,
-        },
-        bob.cookie,
-      )
-    ).statusCode,
-    409,
-  );
   await call(
     "PATCH",
     `/records/${r.id}/collaborations/me`,
@@ -373,118 +284,6 @@ test("growth letters save one DM card, limit exported blocks, mask lost evidence
   );
   assert.equal(lost.letter.blocks[0].text, "");
   assert.equal(lost.renderedSections.length, 0);
-  assert.equal(
-    ok(await call("GET", "/me/materials?kinds=letter", undefined, bob.cookie))
-      .items.length,
-    0,
-  );
-});
-
-test("AI jobs preserve intervening edits, use validated evidence, support follow-up retries and never replay a completed generation", async (t) => {
-  let calls = 0,
-    waiting = gate(),
-    entered = gate();
-  const ai = {
-    enabled: true,
-    model: "test",
-    async compose({ sources }) {
-      calls++;
-      entered.resolve();
-      await waiting.promise;
-      return [
-        {
-          text: "근거가 있는 새 문단",
-          evidenceIds: [sources[0].evidenceId],
-          layout: "stack",
-        },
-      ];
-    },
-  };
-  const { app, call, user, record, draft } = await setup(t, { ai });
-  const alice = await user("alice"),
-    r = await record(alice),
-    d = await draft(alice, r.evidenceId);
-  await app.drain();
-  const job = ok(
-    await call(
-      "POST",
-      `/site-drafts/${d.id}/compose`,
-      { expectedVersion: d.version, request: "내 역할" },
-      alice.cookie,
-    ),
-    202,
-  );
-  await entered.promise;
-  const edited = ok(
-    await call(
-      "PATCH",
-      `/site-drafts/${d.id}/sections/${d.sectionId}`,
-      {
-        expectedVersion: d.version,
-        action: "upsert",
-        text: "내가 지금 고친 문장",
-      },
-      alice.cookie,
-    ),
-  );
-  waiting.resolve();
-  await app.drain();
-  let state = ok(
-    await call("GET", `/site-drafts/${d.id}`, undefined, alice.cookie),
-  );
-  assert.equal(state.job.status, "conflict");
-  assert.equal(state.draft.sections[0].text, "내가 지금 고친 문장");
-  waiting = gate();
-  entered = gate();
-  const body = {
-    expectedVersion: edited.draftVersion,
-    clientMessageId: randomUUID(),
-    text: "더 짧게",
-    sectionIds: [d.sectionId],
-  };
-  const next = ok(
-    await call(
-      "POST",
-      `/site-drafts/${d.id}/assistant-messages`,
-      body,
-      alice.cookie,
-    ),
-    202,
-  );
-  await entered.promise;
-  assert.equal(
-    ok(
-      await call(
-        "POST",
-        `/site-drafts/${d.id}/assistant-messages`,
-        body,
-        alice.cookie,
-      ),
-      202,
-    ).jobId,
-    next.jobId,
-  );
-  assert.equal(
-    (
-      await call(
-        "POST",
-        `/site-drafts/${d.id}/assistant-messages`,
-        { ...body, text: "다르게" },
-        alice.cookie,
-      )
-    ).statusCode,
-    409,
-  );
-  waiting.resolve();
-  await app.drain();
-  await app.jobs.run(Date.now() + 200000);
-  state = ok(
-    await call("GET", `/site-drafts/${d.id}`, undefined, alice.cookie),
-  );
-  assert.equal(state.job.status, "ready");
-  assert.equal(state.draft.sections[0].text, "근거가 있는 새 문단");
-  assert.equal(calls, 2);
-  assert.notEqual(job.jobId, next.jobId);
 });
 
 test("account closure requires matching proof, revokes sessions and shares immediately and retries durable cleanup", async (t) => {

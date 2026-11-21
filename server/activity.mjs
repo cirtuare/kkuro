@@ -321,16 +321,7 @@ export function activity({
         version: e.currentVersion,
         kind: s.kind,
         activityDate: s.activityDate ?? s.createdAt.slice(0, 10),
-        text: (
-          s.text ??
-          s.caption ??
-          s.role ??
-          s.title ??
-          (s.blocks ?? [])
-            .filter((b) => s.selectedBlockIds?.includes(b.id))
-            .map((b) => b.text)
-            .join("\n")
-        ).slice(0, 5000),
+        text: (s.text ?? s.caption ?? s.role ?? s.title ?? "").slice(0, 5000),
         ...(s.title ? { title: s.title } : {}),
       };
     });
@@ -388,7 +379,6 @@ export function activity({
           status: "queued",
           hidden: false,
           blocks: [],
-          selectedBlockIds: [],
           conversationId: `kkuro-${user.id}`,
         });
     const previous = store.get(`letter-job:${l.id}`);
@@ -414,97 +404,6 @@ export function activity({
       },
       true,
     );
-  }
-  function compose(user, draftId, body, edit = false) {
-    const clientId = edit ? uuid(body.clientMessageId) : null;
-    const request = string(
-      edit ? body.text : (body.request ?? ""),
-      "작성 요청",
-      3000,
-      edit ? 1 : 0,
-    );
-    const sectionIds = ids(body.sectionIds ?? [], "수정 섹션");
-    return store.transaction(() => {
-      const draft = d.own(draftId, user, "draft");
-      const payload = JSON.stringify({
-        request,
-        sectionIds,
-        expectedVersion: body.expectedVersion,
-      });
-      if (edit) {
-        const previous = store.get(`assistant:${draftId}:${clientId}`);
-        if (previous) {
-          if (previous.payload !== payload)
-            fail(409, "MESSAGE_KEY_REUSED", "같은 요청 번호의 내용이 달라요.");
-          return {
-            messageId: previous.id,
-            jobId: previous.jobId,
-            draftId,
-            status: store.get(previous.jobId)?.status,
-          };
-        }
-      }
-      if (draft.status === "applied" || draft.version !== body.expectedVersion)
-        fail(
-          409,
-          "DRAFT_CONFLICT",
-          "초안이 바뀌었어요. 새 내용을 확인해주세요.",
-        );
-      requireAiConsent(store, user);
-      if (!ai.enabled)
-        fail(
-          503,
-          "AI_NOT_CONFIGURED",
-          "AI 연결을 준비하고 있어요. 직접 편집은 계속할 수 있어요.",
-        );
-      for (const key of sectionIds)
-        if (!draft.sections.some((s) => s.id === key))
-          fail(422, "INVALID_SECTION", "수정할 섹션을 확인해주세요.");
-      const evidenceIds = [
-        ...new Set([
-          ...draft.evidenceIds,
-          ...draft.sections.flatMap((s) => s.evidenceIds),
-        ]),
-      ];
-      if (!evidenceIds.length)
-        fail(422, "NO_EVIDENCE", "도우미가 참고할 자료를 선택해주세요.");
-      sourcePayload(evidenceIds, user);
-      const key = `compose:${draftId}:${draft.version}`;
-      let job = store.get(key);
-      if (job && ["queued", "running"].includes(job.status))
-        return { jobId: job.id, draftId, status: "composing" };
-      job = social.put("job", key, user, {
-        task: "compose",
-        draftId,
-        inputVersion: draft.version,
-        evidenceIds,
-        request,
-        sectionIds,
-        status: "queued",
-        attemptCount: job?.attemptCount ?? 0,
-        nextAttemptAt: Date.now(),
-      });
-      const message = store.insert(
-        "assistant_message",
-        user,
-        {
-          draftId,
-          role: "user",
-          text: request || "선택한 자료로 웹사이트를 구성해줘.",
-          sectionIds,
-          jobId: job.id,
-          payload,
-        },
-        edit ? `assistant:${draftId}:${clientId}` : id(),
-      );
-      schedule();
-      return {
-        messageId: message.id,
-        jobId: job.id,
-        draftId,
-        status: "composing",
-      };
-    });
   }
   function validateFresh(sources, user) {
     if (!d.activeUser(user.id))
@@ -552,7 +451,6 @@ export function activity({
           store.save(current, {
             blocks: savedBlocks,
             status: "ready",
-            selectedBlockIds: [],
             generation: l.mode,
             errorCode: null,
           }),
@@ -576,71 +474,6 @@ export function activity({
           { status: "ready", errorCode: null },
           { bump: false },
         );
-      });
-    } else if (job.task === "compose") {
-      const draft = d.own(job.draftId, user, "draft");
-      if (draft.version !== job.inputVersion || draft.status === "applied")
-        fail(
-          409,
-          "DRAFT_CONFLICT",
-          "새 편집을 보호하기 위해 도우미 결과를 적용하지 않았어요.",
-        );
-      const sources = sourcePayload(job.evidenceIds, user);
-      const blocks = await withAiBudget(store, user, () =>
-        ai.compose({
-          sources,
-          request: job.request,
-          description: draft.description,
-          emphasis: draft.emphasis,
-          layoutRequest: draft.layoutRequest,
-          sections: draft.sections
-            .filter(
-              (s) => !job.sectionIds.length || job.sectionIds.includes(s.id),
-            )
-            .map(({ text, evidenceIds, layout }) => ({
-              text,
-              evidenceIds,
-              layout,
-            })),
-        }),
-      );
-      store.transaction(() => {
-        const current = d.own(draft.id, user, "draft");
-        if (
-          current.version !== job.inputVersion ||
-          current.status === "applied"
-        )
-          fail(
-            409,
-            "DRAFT_CONFLICT",
-            "새 편집을 보호하기 위해 도우미 결과를 적용하지 않았어요.",
-          );
-        validateFresh(sources, user);
-        const generated = blocks.map((b) => ({ ...b, id: id(), type: "text" }));
-        let sections = generated;
-        if (job.sectionIds.length) {
-          const at = current.sections.findIndex((s) =>
-            job.sectionIds.includes(s.id),
-          );
-          sections = current.sections.filter(
-            (s) => !job.sectionIds.includes(s.id),
-          );
-          sections.splice(at, 0, ...generated);
-        }
-        if (sections.length > 30)
-          fail(422, "SECTION_LIMIT", "섹션은 30개까지 저장할 수 있어요.");
-        const saved = store.save(current, { sections });
-        store.save(
-          store.get(job.id),
-          { resultVersion: saved.version, status: "ready", errorCode: null },
-          { bump: false },
-        );
-        store.insert("assistant_message", user, {
-          draftId: draft.id,
-          role: "assistant",
-          text: "선택한 자료로 초안을 다듬었어요. 문장과 연결 자료를 확인한 뒤 저장해주세요.",
-          jobId: job.id,
-        });
       });
     }
   }
@@ -933,21 +766,7 @@ export function activity({
             : { ...old, text: string(b.text, "편지", 5000, 1) };
         });
       }
-      if (req.body.selectedBlockIds !== undefined) {
-        patch.selectedBlockIds = ids(req.body.selectedBlockIds, "선택 문단");
-        for (const key of patch.selectedBlockIds)
-          if (!l.blocks.some((b) => b.id === key))
-            fail(422, "INVALID_BLOCK", "편지의 문단을 선택해주세요.");
-      }
       return letterView(d.sourceSave(l, patch, req.user), req.user);
-    });
-    api("POST", "/site-drafts/:id/compose", (req, reply) => {
-      reply.code(202);
-      return compose(req.user, req.params.id, req.body);
-    });
-    api("POST", "/site-drafts/:id/assistant-messages", (req, reply) => {
-      reply.code(202);
-      return compose(req.user, req.params.id, req.body, true);
     });
   }
   return {
@@ -959,7 +778,6 @@ export function activity({
     notify,
     letter,
     completed,
-    compose,
     sourcePayload,
     tick,
     run,

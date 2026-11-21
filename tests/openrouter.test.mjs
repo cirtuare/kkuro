@@ -125,7 +125,7 @@ test("provider budget/errors and malformed or incomplete responses are sanitized
   });
 });
 
-test("letter and compose reject invented evidence, malformed blocks and unfinished output", async () => {
+test("letter rejects invented evidence, malformed blocks and unfinished output", async () => {
   const sources = [
     { evidenceId: "source-1", text: "나는 질문을 골랐다.", version: 1 },
   ];
@@ -149,7 +149,7 @@ test("letter and compose reject invented evidence, malformed blocks and unfinish
   await assert.rejects(wrongTopic.letter({ sources }), {
     code: "AI_INVALID_RESPONSE",
   });
-  for (const method of ["letter", "compose"]) {
+  for (const method of ["letter"]) {
     let payload;
     const good = {
       blocks: [

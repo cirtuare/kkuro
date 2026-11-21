@@ -217,7 +217,6 @@ export function community(store, d, ai) {
         canDelete: source.ownerId === user.id,
         canLeave: collaboration?.status === "accepted",
         canContribute: d.member(source, user),
-        canShare: d.canShare(source, user),
       },
       ...(source.kind === "record" ? reactions(source.id, user) : {}),
     };
@@ -641,10 +640,6 @@ export function community(store, d, ai) {
         const source = d.read(req.params.id, req.user, kind);
         return {
           visibility: source.visibility,
-          externalUse: source.externalUse ?? {
-            mode: "owner_only",
-            allowedUserIds: [],
-          },
           canEdit: source.ownerId === req.user.id,
         };
       });
@@ -657,32 +652,6 @@ export function community(store, d, ai) {
         );
         store.save(source, { visibility }, { bump: false });
         return { [`${kind}Id`]: source.id, visibility };
-      });
-      api("PUT", `/${plural}/:id/external-use-permissions`, (req) => {
-        const source = d.own(req.params.id, req.user, kind);
-        const mode = choice(
-          req.body.mode,
-          ["owner_only", "accepted_participants", "selected_participants"],
-          "외부 사용 범위",
-        );
-        const allowedUserIds = ids(
-          req.body.allowedUserIds ?? [],
-          "허용 참여자",
-        );
-        for (const key of allowedUserIds)
-          if (!d.member(source, { id: key }) || key === req.user.id)
-            fail(
-              422,
-              "INVALID_PARTICIPANT",
-              "수락한 참여자만 허용할 수 있어요.",
-            );
-        const externalUse = {
-          mode,
-          allowedUserIds:
-            mode === "selected_participants" ? allowedUserIds : [],
-        };
-        store.save(source, { externalUse }, { bump: false });
-        return { [`${kind}Id`]: source.id, externalUse };
       });
     }
     api("GET", "/blocks", (req) =>

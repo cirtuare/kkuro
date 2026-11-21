@@ -144,29 +144,5 @@ export async function setup(t, options = {}) {
     assert.equal(r.statusCode, 201, r.body);
     return r.json().record;
   }
-  async function draft(u, evidenceId) {
-    const r = await call(
-      "POST",
-      "/site-drafts",
-      { evidenceIds: [evidenceId] },
-      u.cookie,
-    );
-    assert.equal(r.statusCode, 201, r.body);
-    const d = r.json().draft;
-    const sectionId = randomUUID();
-    const section = await call(
-      "PATCH",
-      `/site-drafts/${d.id}/sections/${sectionId}`,
-      {
-        expectedVersion: d.version,
-        action: "upsert",
-        text: "나의 이야기",
-        evidenceIds: [evidenceId],
-      },
-      u.cookie,
-    );
-    assert.equal(section.statusCode, 200, section.body);
-    return { ...d, version: section.json().draftVersion, sectionId };
-  }
-  return { app, call, user, photo, record, draft };
+  return { app, call, user, photo, record };
 }

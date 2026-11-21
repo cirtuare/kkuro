@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { setup } from "./helpers.mjs";
 
-test("community: accepted participants share one source; leave, privacy and blocks revoke files and external sharing", async (t) => {
-  const { call, user, record, draft } = await setup(t);
+test("community: accepted participants share one source and leaving revokes access", async (t) => {
+  const { call, user, record } = await setup(t);
   const alice = await user("alice"),
     bob = await user("bob"),
     outsider = await user("elsewhere");
@@ -76,87 +76,6 @@ test("community: accepted participants share one source; leave, privacy and bloc
       .statusCode,
     404,
   );
-  const site = await draft(bob, shared.record.evidenceId);
-  assert.equal(
-    (
-      await call(
-        "POST",
-        `/site-drafts/${site.id}/apply`,
-        { expectedVersion: site.version, expectedSiteVersion: 0 },
-        bob.cookie,
-      )
-    ).statusCode,
-    200,
-  );
-  let preview = (
-    await call(
-      "GET",
-      `/me/site/preview?siteVersion=1&sectionIds=${site.sectionId}`,
-      undefined,
-      bob.cookie,
-    )
-  ).json();
-  assert.equal(preview.publicSections.length, 0);
-  assert.equal(
-    (
-      await call(
-        "PUT",
-        `/records/${r.id}/external-use-permissions`,
-        { mode: "selected_participants", allowedUserIds: [outsider.id] },
-        alice.cookie,
-      )
-    ).statusCode,
-    422,
-  );
-  await call(
-    "PUT",
-    `/records/${r.id}/external-use-permissions`,
-    { mode: "accepted_participants" },
-    alice.cookie,
-  );
-  preview = (
-    await call(
-      "GET",
-      `/me/site/preview?siteVersion=1&sectionIds=${site.sectionId}`,
-      undefined,
-      bob.cookie,
-    )
-  ).json();
-  assert.equal(preview.publicSections.length, 1);
-  const link = await call(
-    "POST",
-    "/me/site/shares",
-    { previewToken: preview.previewToken, expectedSiteVersion: 1 },
-    bob.cookie,
-  );
-  assert.equal(link.statusCode, 201, link.body);
-  const token = link.json().shareUrl.split("/").at(-1);
-  assert.equal(
-    (await call("GET", `/sites/${token}`)).json().sections.length,
-    1,
-  );
-  await call(
-    "PATCH",
-    `/records/${r.id}/visibility`,
-    { visibility: "private" },
-    alice.cookie,
-  );
-  assert.equal(
-    (await call("GET", `/sites/${token}`)).json().sections.length,
-    0,
-  );
-  await call(
-    "PATCH",
-    `/records/${r.id}/visibility`,
-    { visibility: "participants" },
-    alice.cookie,
-  );
-  await call("PUT", `/blocks/${bob.id}`, {}, alice.cookie);
-  assert.equal(
-    (await call("GET", `/assets/${r.uploadIds[0]}?share=${token}`)).statusCode,
-    404,
-  );
-  await call("DELETE", `/blocks/${bob.id}`, undefined, alice.cookie);
   await call(
     "PATCH",
     `/records/${r.id}/collaborations/me`,
@@ -166,10 +85,6 @@ test("community: accepted participants share one source; leave, privacy and bloc
   assert.equal(
     (await call("GET", `/records/${r.id}`, undefined, bob.cookie)).statusCode,
     404,
-  );
-  assert.equal(
-    (await call("GET", `/sites/${token}`)).json().sections.length,
-    0,
   );
 });
 

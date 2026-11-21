@@ -369,10 +369,6 @@ export async function createApp(options = {}) {
         .filter((u) => u.ownerId === req.user.id)
         .map((u) => u.id);
       db.prepare("DELETE FROM sessions WHERE userId=?").run(req.user.id);
-      db.prepare("DELETE FROM shares WHERE ownerId=?").run(req.user.id);
-      db.prepare("DELETE FROM previews WHERE ownerId=?").run(req.user.id);
-      db.prepare("DELETE FROM sites WHERE ownerId=?").run(req.user.id);
-      db.prepare("DELETE FROM site_decor WHERE userId=?").run(req.user.id);
       db.prepare("DELETE FROM tags WHERE ownerId=?").run(req.user.id);
       db.prepare("DELETE FROM ai_usage WHERE userId=?").run(req.user.id);
       db.prepare("DELETE FROM ai_reservations WHERE userId=?").run(req.user.id);
@@ -455,6 +451,157 @@ export async function createApp(options = {}) {
       "asc",
     );
   });
+  // 프로젝트(태그)별 모아보기 (교수 면담 U31). 내 기록·결과물만, 공개 페이지도 같은 모양을 쓴다
+  function projectsOf(ownerId, assetUrl) {
+    const sources = [...store.list("record"), ...store.list("artifact")].filter(
+      (s) => s.ownerId === ownerId && !s.deletedAt && s.tagIds?.length,
+    );
+    const names = new Map(
+      db
+        .prepare("SELECT id,name FROM tags WHERE ownerId=?")
+        .all(ownerId)
+        .map((t) => [t.id, t.name]),
+    );
+    const uploads = new Map(store.list("upload").map((u) => [u.id, u]));
+    const byTag = new Map();
+    for (const s of sources)
+      for (const t of s.tagIds)
+        if (names.has(t)) byTag.set(t, [...(byTag.get(t) ?? []), s]);
+    return [...byTag]
+      .map(([tagId, list]) => {
+        const items = list
+          .sort((a, b) => b.activityDate.localeCompare(a.activityDate))
+          .map((s) => {
+            const photoId = (s.uploadIds ?? []).find((u) =>
+              uploads.get(u)?.mimeType?.startsWith("image/"),
+            );
+            return {
+              id: s.id,
+              kind: s.kind,
+              title:
+                s.kind === "artifact"
+                  ? s.title
+                  : String(s.caption ?? "").split("\n")[0],
+              date: s.activityDate,
+              mood: s.mood ?? "",
+              photoId: photoId ?? "",
+              photo: photoId ? assetUrl(photoId) : "",
+            };
+          });
+        const dates = items.map((i) => i.date).sort();
+        return {
+          tag: { id: tagId, name: names.get(tagId) },
+          count: items.length,
+          from: dates[0],
+          to: dates.at(-1),
+          moods: items.reduce(
+            (m, i) => (i.mood ? { ...m, [i.mood]: (m[i.mood] ?? 0) + 1 } : m),
+            {},
+          ),
+          items,
+        };
+      })
+      .sort((a, b) => b.to.localeCompare(a.to));
+  }
+  const projectShare = (filter) => store.list("project_share").find(filter);
+  const shareOf = (ownerId, tagId) =>
+    projectShare((s) => s.ownerId === ownerId && s.tagId === tagId);
+  // 공개 버전: 숨긴 기록을 빼고, 기분 공개를 끄면 기분을 지운 뒤 다시 센다 (화면 미리보기도 같은 규칙)
+  function publicVersion(project, share) {
+    const items = project.items
+      .filter((i) => !share.hiddenIds.includes(i.id))
+      .map((i) => ({ ...i, mood: share.showMoods ? i.mood : "" }));
+    const dates = items.map((i) => i.date).sort();
+    return {
+      ...project,
+      count: items.length,
+      from: dates[0],
+      to: dates.at(-1),
+      moods: items.reduce(
+        (m, i) => (i.mood ? { ...m, [i.mood]: (m[i.mood] ?? 0) + 1 } : m),
+        {},
+      ),
+      items,
+    };
+  }
+  api("GET", "/me/projects", (req) => ({
+    projects: projectsOf(req.user.id, (u) => `/api/assets/${u}`).map((p) => {
+      const s = shareOf(req.user.id, p.tag.id);
+      return {
+        ...p,
+        share: s
+          ? {
+              token: s.token,
+              on: s.on,
+              showMoods: s.showMoods,
+              hiddenIds: s.hiddenIds,
+            }
+          : null,
+      };
+    }),
+  }));
+  // 프로젝트 공개 설정 (토글): 링크 공개 on/off, 기분 공개, 기록별 숨김. 링크는 껐다 켜도 같다
+  api("PUT", "/me/projects/:tagId/share", (req) => {
+    const tag = db
+      .prepare("SELECT id FROM tags WHERE id=? AND ownerId=?")
+      .get(req.params.tagId, req.user.id);
+    if (!tag) fail(404, "NOT_FOUND", "프로젝트를 찾을 수 없어요.");
+    const patch = {};
+    for (const key of ["on", "showMoods"])
+      if (req.body?.[key] !== undefined) {
+        if (typeof req.body[key] !== "boolean")
+          fail(422, "INVALID_INPUT", "공개 설정을 확인해주세요.");
+        patch[key] = req.body[key];
+      }
+    if (req.body?.hiddenIds !== undefined)
+      patch.hiddenIds = ids(req.body.hiddenIds, "숨길 기록", 1000);
+    const existing = shareOf(req.user.id, tag.id);
+    const s = existing
+      ? store.save(existing, patch)
+      : store.insert("project_share", req.user, {
+          tagId: tag.id,
+          token: randomToken(),
+          on: false,
+          showMoods: false,
+          hiddenIds: [],
+          ...patch,
+        });
+    return {
+      share: {
+        token: s.token,
+        on: s.on,
+        showMoods: s.showMoods,
+        hiddenIds: s.hiddenIds,
+      },
+    };
+  });
+  function publicProject(token) {
+    const share =
+      typeof token === "string" &&
+      projectShare((s) => s.token === token && s.on);
+    const owner =
+      share &&
+      d.activeUser(share.ownerId) &&
+      db.prepare("SELECT nickname FROM users WHERE id=?").get(share.ownerId);
+    const found =
+      owner &&
+      projectsOf(
+        share.ownerId,
+        (u) => `/api/assets/${u}?project=${encodeURIComponent(token)}`,
+      ).find((p) => p.tag.id === share.tagId);
+    const project = found && publicVersion(found, share);
+    if (!project?.count)
+      fail(404, "NOT_FOUND", "공개가 끝났거나 사용할 수 없는 링크예요.");
+    return {
+      owner: { nickname: owner.nickname },
+      project: {
+        ...project,
+        tag: { name: project.tag.name },
+        items: project.items.map(({ id, ...i }) => i),
+      },
+    };
+  }
+  api("GET", "/p/:token", (req) => publicProject(req.params.token), true);
   api("POST", "/tags", (req, reply) => {
     const name = string(req.body.name, "태그", 40, 1)
       .replace(/^#/, "")
@@ -697,60 +844,9 @@ export async function createApp(options = {}) {
       true,
     );
   });
-  api("GET", "/me/materials", (req) => {
-    const term = string(req.query.q ?? "", "검색어", 100).toLocaleLowerCase();
-    const items = [
-      "record",
-      "artifact",
-      "reflection_answer",
-      "contribution",
-      "letter",
-    ]
-      .flatMap((kind) => store.list(kind))
-      .filter(
-        (s) =>
-          d.readable(s, req.user) &&
-          (s.kind !== "letter" ||
-            (s.status === "ready" && !s.hidden && s.selectedBlockIds.length)) &&
-          (!s.evidenceId ||
-            d.evidence(d.viewerEvidence(s, req.user), req.user).sourceStatus !==
-              "unavailable"),
-      );
-    return sourceList(
-      items.filter((r) =>
-        `${r.title ?? ""} ${r.caption ?? ""} ${r.text ?? ""} ${r.role ?? ""} ${r.kind === "letter" ? "성장 편지" : ""}`
-          .toLocaleLowerCase()
-          .includes(term),
-      ),
-      req.user,
-      req.query,
-      true,
-    );
-  });
   social.install(api, jobs, sourceList);
   jobs.install(api, internal);
   api("POST", "/link-previews", (req) => linkPreview(req.body.url));
-  api("GET", "/me/site/chapters", (req) => {
-    const items = [...store.list("record"), ...store.list("artifact")].filter(
-      (s) => d.readable(s, req.user),
-    );
-    const groups = new Map();
-    for (const source of items)
-      for (const key of source.tagIds.length
-        ? source.tagIds
-        : [source.activityDate.slice(0, 7)]) {
-        const group = groups.get(key) ?? {
-          id: key,
-          title:
-            db.prepare("SELECT name FROM tags WHERE id=?").get(key)?.name ??
-            key,
-          items: [],
-        };
-        group.items.push(d.sourceView(source, req.user));
-        groups.set(key, group);
-      }
-    return { items: [...groups.values()] };
-  });
   api("POST", "/reflection-sessions", async (req, reply) => {
     const body = req.body ?? {};
     const mode = choice(body.mode ?? "manual", ["manual", "ai"], "회고 방식");
@@ -888,209 +984,9 @@ export async function createApp(options = {}) {
           : undefined,
       capabilities: {
         canUse: e.sourceStatus !== "unavailable",
-        canShare:
-          e.sourceStatus === "current" && d.canShare(e.source, req.user),
       },
     };
   });
-  api("GET", "/me/site", (req) => {
-    const s = d.site(req.user);
-    return {
-      site: s,
-      theme: d.themeOf(req.user.id),
-      ...d.preview(s.sections, req.user),
-    };
-  });
-  api("PUT", "/me/site/theme", (req) => ({
-    theme: d.setTheme(req.user.id, req.body ?? {}),
-  }));
-  api("GET", "/me/site-drafts", (req) =>
-    page(
-      store
-        .list("draft")
-        .filter((x) => x.ownerId === req.user.id && x.status !== "applied"),
-      req.query,
-    ),
-  );
-  api("POST", "/site-drafts", (req, reply) => {
-    reply.code(201);
-    return { draft: d.createDraft(req.user, req.body ?? {}) };
-  });
-  api("GET", "/site-drafts/:id", (req) => ({
-    draft: d.own(req.params.id, req.user, "draft"),
-    assistantMessages: store
-      .list("assistant_message")
-      .filter((m) => m.draftId === req.params.id)
-      .reverse(),
-    job: store.list("job").find((j) => j.draftId === req.params.id) ?? null,
-  }));
-  api("PATCH", "/site-drafts/:id/inputs", (req) => ({
-    draft: d.updateInputs(req.params.id, req.user, req.body),
-  }));
-  api("PATCH", "/site-drafts/:id/sections/:sectionId", (req) =>
-    d.updateSection(req.params.id, req.params.sectionId, req.user, req.body),
-  );
-  api("GET", "/site-drafts/:id/preview", (req) => {
-    const draft = d.own(req.params.id, req.user, "draft");
-    return {
-      draftVersion: draft.version,
-      ...d.preview(draft.sections, req.user),
-    };
-  });
-  api("POST", "/site-drafts/:id/apply", (req) =>
-    d.apply(req.params.id, req.user, req.body),
-  );
-  api("GET", "/me/site/preview", (req) => {
-    const s = d.site(req.user);
-    if (Number(req.query.siteVersion) !== s.version)
-      fail(409, "SITE_CONFLICT", "저장된 사이트를 다시 확인해주세요.");
-    const selected = ids(
-      (req.query.sectionIds ?? "").split(",").filter(Boolean),
-      "공개 섹션",
-    );
-    let sections = s.sections.filter((x) => selected.includes(x.id));
-    if (req.query.evidenceIds !== undefined) {
-      const materials = ids(
-        req.query.evidenceIds.split(",").filter(Boolean),
-        "공개 자료",
-      );
-      if (
-        materials.some(
-          (key) =>
-            !sections.some((section) => section.evidenceIds.includes(key)),
-        )
-      )
-        fail(
-          422,
-          "INVALID_SELECTION",
-          "선택한 섹션의 자료만 공개할 수 있어요.",
-        );
-      sections = sections.map((section) => ({
-        ...section,
-        displayEvidenceIds: section.evidenceIds.filter((key) =>
-          materials.includes(key),
-        ),
-      }));
-    }
-    if (!sections.length || sections.length !== selected.length)
-      fail(422, "INVALID_SELECTION", "공유할 섹션을 선택해주세요.");
-    const p = d.preview(sections, req.user, true);
-    const token = randomToken();
-    const expiresAt = Date.now() + 600000;
-    const snapshot = {
-      siteVersion: s.version,
-      sections,
-      versions: p.evidenceVersions,
-      statuses: p.evidenceStatus,
-    };
-    db.prepare("INSERT INTO previews VALUES(?,?,?,?)").run(
-      hash(token),
-      req.user.id,
-      expiresAt,
-      JSON.stringify(snapshot),
-    );
-    return {
-      previewToken: token,
-      expiresAt: new Date(expiresAt).toISOString(),
-      publicSections: p.renderedSections,
-      excludedItems: p.excludedItems,
-    };
-  });
-  api("POST", "/me/site/shares", (req, reply) =>
-    store.transaction(() => {
-      const t = db
-        .prepare(
-          "SELECT * FROM previews WHERE token=? AND ownerId=? AND expiresAt>?",
-        )
-        .get(
-          hash(string(req.body.previewToken, "미리보기", 100, 1)),
-          req.user.id,
-          Date.now(),
-        );
-      if (!t) fail(409, "PREVIEW_EXPIRED", "공유 화면을 다시 확인해주세요.");
-      const saved = JSON.parse(t.body);
-      const s = d.site(req.user);
-      if (
-        s.version !== req.body.expectedSiteVersion ||
-        s.version !== saved.siteVersion
-      )
-        fail(
-          409,
-          "SITE_CONFLICT",
-          "사이트가 바뀌었어요. 다시 미리보기 해주세요.",
-        );
-      const current = d.preview(saved.sections, req.user, true);
-      if (
-        JSON.stringify(current.evidenceVersions) !==
-          JSON.stringify(saved.versions) ||
-        JSON.stringify(current.evidenceStatus) !==
-          JSON.stringify(saved.statuses)
-      )
-        fail(
-          409,
-          "EVIDENCE_CHANGED",
-          "원본이 바뀌었어요. 다시 미리보기 해주세요.",
-        );
-      const token = randomToken();
-      const shareId = id();
-      db.prepare("INSERT INTO shares VALUES(?,?,?,?,?)").run(
-        hash(token),
-        shareId,
-        req.user.id,
-        0,
-        JSON.stringify({
-          sections: saved.sections,
-          snapshotVersion: s.version,
-          createdAt: now(),
-          profile: { nickname: req.user.nickname, bio: req.user.bio },
-          theme: d.themeOf(req.user.id),
-        }),
-      );
-      db.prepare("DELETE FROM previews WHERE token=?").run(
-        hash(req.body.previewToken),
-      );
-      reply.code(201);
-      return {
-        shareId,
-        shareUrl: `${origin}/s/${token}`,
-        snapshotVersion: s.version,
-        createdAt: now(),
-      };
-    }),
-  );
-  api("GET", "/me/site/shares", (req) => ({
-    items: db
-      .prepare("SELECT id,body,revoked FROM shares WHERE ownerId=?")
-      .all(req.user.id)
-      .map((s) => ({
-        id: s.id,
-        revoked: !!s.revoked,
-        createdAt: JSON.parse(s.body).createdAt,
-        snapshotVersion: JSON.parse(s.body).snapshotVersion,
-      })),
-  }));
-  api("DELETE", "/me/site/shares/:id", (req, reply) => {
-    db.prepare("UPDATE shares SET revoked=1 WHERE id=? AND ownerId=?").run(
-      req.params.id,
-      req.user.id,
-    );
-    reply.code(204);
-  });
-  function shared(token) {
-    const s = db
-      .prepare("SELECT * FROM shares WHERE token=? AND revoked=0")
-      .get(hash(token));
-    if (!s) fail(404, "NOT_FOUND", "공유가 끝났거나 사용할 수 없는 링크예요.");
-    const owner = db.prepare("SELECT * FROM users WHERE id=?").get(s.ownerId);
-    const snapshot = JSON.parse(s.body);
-    return {
-      profile: snapshot.profile ?? { nickname: owner.nickname, bio: owner.bio },
-      sections: d.preview(snapshot.sections, owner, true).renderedSections,
-      snapshotVersion: snapshot.snapshotVersion,
-      theme: snapshot.theme?.color ? snapshot.theme : d.DEFAULT_THEME,
-    };
-  }
-  api("GET", "/sites/:token", (req) => shared(req.params.token), true);
   api(
     "GET",
     "/assets/:id",
@@ -1108,14 +1004,10 @@ export async function createApp(options = {}) {
               d.activeUser(p.ownerId) &&
               !d.blocked(p.ownerId, req.user.id),
           );
-      if (!allowed && req.query.share) {
-        const publicSite = shared(req.query.share);
-        allowed = publicSite.sections.some((s) =>
-          s.sources.some((source) =>
-            (source.uploadIds ?? []).includes(upload.id),
-          ),
+      if (!allowed && req.query.project)
+        allowed = publicProject(req.query.project).project.items.some(
+          (i) => i.photoId === upload.id,
         );
-      }
       if (!allowed && req.user)
         allowed = [...store.list("record"), ...store.list("artifact")].some(
           (s) => s.uploadIds.includes(upload.id) && d.readable(s, req.user),

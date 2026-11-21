@@ -315,236 +315,6 @@ test("reflection resend is idempotent, changed payload conflicts, answer and DM 
     "unavailable",
   );
 });
-test("only drafts need optimistic version; stale evidence requires explicit review; apply replay cannot overwrite newer site", async (t) => {
-  const { call, user, record, draft } = await setup(t);
-  const alice = await user("alice");
-  const r = await record(alice);
-  const doc = await draft(alice, r.evidenceId);
-  assert.equal(
-    (
-      await call(
-        "PATCH",
-        `/site-drafts/${doc.id}/inputs`,
-        { expectedVersion: 1, description: "충돌" },
-        alice.cookie,
-      )
-    ).statusCode,
-    409,
-  );
-  await call(
-    "PATCH",
-    `/records/${r.id}`,
-    { caption: "원본 내용 변경" },
-    alice.cookie,
-  );
-  const p = (
-    await call("GET", `/site-drafts/${doc.id}/preview`, undefined, alice.cookie)
-  ).json();
-  assert.equal(p.evidenceStatus[r.evidenceId], "review_required");
-  const applyBody = { expectedVersion: doc.version, expectedSiteVersion: 0 };
-  assert.equal(
-    (
-      await call(
-        "POST",
-        `/site-drafts/${doc.id}/apply`,
-        applyBody,
-        alice.cookie,
-      )
-    ).statusCode,
-    409,
-  );
-  const applied = await call(
-    "POST",
-    `/site-drafts/${doc.id}/apply`,
-    { ...applyBody, acknowledgedEvidenceVersions: p.evidenceVersions },
-    alice.cookie,
-  );
-  assert.equal(applied.statusCode, 200, applied.body);
-  assert.equal(applied.json().siteVersion, 1);
-  const again = await call(
-    "POST",
-    `/site-drafts/${doc.id}/apply`,
-    applyBody,
-    alice.cookie,
-  );
-  assert.deepEqual(again.json(), applied.json());
-  const saved = (await call("GET", "/me/site", undefined, alice.cookie)).json();
-  assert.deepEqual(Object.values(saved.evidenceStatus), ["current"]);
-  assert.equal(saved.site.version, 1);
-});
-test("sharing binds preview, current sources, files and revocation; old snapshot stays stale after a new apply", async (t) => {
-  const { call, user, record, draft } = await setup(t);
-  const alice = await user("alice");
-  const r = await record(alice);
-  const doc = await draft(alice, r.evidenceId);
-  await call(
-    "POST",
-    `/site-drafts/${doc.id}/apply`,
-    { expectedVersion: doc.version, expectedSiteVersion: 0 },
-    alice.cookie,
-  );
-  assert.deepEqual(
-    (await call("GET", "/me/site", undefined, alice.cookie)).json().theme,
-    { color: "#2b52a3", stickers: [] },
-  );
-  for (const bad of [
-    { color: "red", stickers: [] },
-    { color: "#112233", stickers: [{ e: "abc", x: 1, y: 1 }] },
-    { color: "#112233", stickers: [{ e: "✨✨", x: 1, y: 1 }] },
-    { color: "#112233", stickers: [{ e: "✨", x: 101, y: 1 }] },
-    { color: "#112233", stickers: [], cover: "99" },
-  ])
-    assert.equal(
-      (await call("PUT", "/me/site/theme", bad, alice.cookie)).statusCode,
-      422,
-    );
-  assert.equal(
-    (
-      await call(
-        "PUT",
-        "/me/site/theme",
-        { color: "#1F7F68", stickers: [], cover: "03" },
-        alice.cookie,
-      )
-    ).json().theme.cover,
-    "03",
-  );
-  assert.equal(
-    (
-      await call(
-        "PUT",
-        "/me/site/theme",
-        { color: "#1F7F68", stickers: [{ e: "🌱", x: 20.04, y: 70 }] },
-        alice.cookie,
-      )
-    ).statusCode,
-    200,
-  );
-  const p = (
-    await call(
-      "GET",
-      `/me/site/preview?siteVersion=1&sectionIds=${doc.sectionId}`,
-      undefined,
-      alice.cookie,
-    )
-  ).json();
-  const issued = await call(
-    "POST",
-    "/me/site/shares",
-    { previewToken: p.previewToken, expectedSiteVersion: 1 },
-    alice.cookie,
-  );
-  assert.equal(issued.statusCode, 201, issued.body);
-  const share = issued.json();
-  const token = share.shareUrl.split("/").at(-1);
-  assert.equal(
-    (await call("GET", `/sites/${token}`)).json().sections.length,
-    1,
-  );
-  assert.deepEqual((await call("GET", `/sites/${token}`)).json().theme, {
-    color: "#1f7f68",
-    stickers: [{ e: "🌱", x: 20, y: 70 }],
-  });
-  assert.equal(
-    (await call("GET", `/assets/${r.uploadIds[0]}?share=${token}`)).statusCode,
-    200,
-  );
-  const changed = (
-    await call(
-      "PATCH",
-      `/records/${r.id}`,
-      { caption: "바뀐 원본" },
-      alice.cookie,
-    )
-  ).json().record;
-  assert.equal(
-    (await call("GET", `/sites/${token}`)).json().sections.length,
-    0,
-  );
-  assert.equal(
-    (await call("GET", `/assets/${r.uploadIds[0]}?share=${token}`)).statusCode,
-    404,
-  );
-  const next = await draft(alice, changed.evidenceId);
-  const pv = (
-    await call(
-      "GET",
-      `/site-drafts/${next.id}/preview`,
-      undefined,
-      alice.cookie,
-    )
-  ).json();
-  assert.equal(
-    (
-      await call(
-        "POST",
-        `/site-drafts/${next.id}/apply`,
-        {
-          expectedVersion: next.version,
-          expectedSiteVersion: 1,
-          acknowledgedEvidenceVersions: pv.evidenceVersions,
-        },
-        alice.cookie,
-      )
-    ).statusCode,
-    200,
-  );
-  assert.equal(
-    (await call("GET", `/sites/${token}`)).json().sections.length,
-    0,
-  );
-  await call(
-    "DELETE",
-    `/me/site/shares/${share.shareId}`,
-    undefined,
-    alice.cookie,
-  );
-  assert.equal((await call("GET", `/sites/${token}`)).statusCode, 404);
-});
-test("preview must be refreshed after evidence changes; private source IDs cannot be forged", async (t) => {
-  const { call, user, record, draft } = await setup(t);
-  const alice = await user("alice");
-  const bob = await user("bob");
-  const r = await record(alice);
-  const doc = await draft(alice, r.evidenceId);
-  assert.equal(
-    (
-      await call(
-        "POST",
-        "/site-drafts",
-        { evidenceIds: [r.evidenceId] },
-        bob.cookie,
-      )
-    ).statusCode,
-    404,
-  );
-  await call(
-    "POST",
-    `/site-drafts/${doc.id}/apply`,
-    { expectedVersion: doc.version, expectedSiteVersion: 0 },
-    alice.cookie,
-  );
-  const p = (
-    await call(
-      "GET",
-      `/me/site/preview?siteVersion=1&sectionIds=${doc.sectionId}`,
-      undefined,
-      alice.cookie,
-    )
-  ).json();
-  await call("DELETE", `/records/${r.id}`, undefined, alice.cookie);
-  assert.equal(
-    (
-      await call(
-        "POST",
-        "/me/site/shares",
-        { previewToken: p.previewToken, expectedSiteVersion: 1 },
-        alice.cookie,
-      )
-    ).statusCode,
-    409,
-  );
-});
 test("production rejects local demo auth and missing provider configuration", async () => {
   await assert.rejects(
     () => createApp({ production: true, devAuth: true }),
@@ -745,23 +515,6 @@ test("AI outages consume an attempt, create no partial session, and keep manual 
   );
 });
 
-test("materials can be narrowed to one project tag for the website picker", async (t) => {
-  const { call, user, record } = await setup(t);
-  const alice = await user("alice");
-  const tag = (
-    await call("POST", "/tags", { name: "동아리" }, alice.cookie)
-  ).json().tag;
-  const tagged = await record(alice, { tagIds: [tag.id] });
-  const other = await record(alice, {});
-  const ids = async (query) =>
-    (await call("GET", `/me/materials${query}`, undefined, alice.cookie))
-      .json()
-      .items.map((s) => s.id);
-  const all = await ids("");
-  assert.ok(all.includes(tagged.id) && all.includes(other.id));
-  assert.deepEqual(await ids(`?tagIds=${tag.id}`), [tagged.id]);
-  assert.deepEqual(await ids(`?tagIds=${randomUUID()}`), []);
-});
 test("AI reroll asks the model again with the record, beyond the daily start budget, and never duplicates another question of the session", async (t) => {
   let n = 0;
   const { call, user, record } = await setup(t, {
@@ -919,4 +672,82 @@ test("mood chip: only known moods, kept on update, and seeds the first manual qu
     )
   ).json();
   assert.match(plain.question.text, /그날 어떤 활동/);
+});
+test("project dashboard groups my records by tag, and a share link shows only the safe parts", async (t) => {
+  const { call, user, record } = await setup(t);
+  const alice = await user("alice"),
+    bob = await user("bob");
+  const tag = (
+    await call("POST", "/tags", { name: "물길" }, alice.cookie)
+  ).json().tag;
+  const r = await record(alice, {
+    caption: "첫 줄 제목\n본문은 공개되지 않는다",
+    activityDate: "2020-01-01",
+  });
+  await call(
+    "PATCH",
+    `/records/${r.id}`,
+    { tagIds: [tag.id], mood: "뿌듯해요" },
+    alice.cookie,
+  );
+  const hidden = await record(alice, { caption: "태그 없는 기록" });
+  const mine = (
+    await call("GET", "/me/projects", undefined, alice.cookie)
+  ).json().projects;
+  assert.equal(mine.length, 1);
+  assert.equal(mine[0].tag.name, "물길");
+  assert.equal(mine[0].count, 1);
+  assert.deepEqual(mine[0].moods, { 뿌듯해요: 1 });
+  assert.equal(mine[0].items[0].title, "첫 줄 제목");
+  assert.match(mine[0].items[0].photo, /^\/api\/assets\//);
+  assert.equal(mine[0].share, null);
+  // 다른 사람의 기록·태그는 보이지 않고, 남의 태그로 공개 설정을 만들 수 없다
+  assert.deepEqual(
+    (await call("GET", "/me/projects", undefined, bob.cookie)).json().projects,
+    [],
+  );
+  const put = (body, cookie = alice.cookie) =>
+    call("PUT", `/me/projects/${tag.id}/share`, body, cookie);
+  assert.equal((await put({ on: true }, bob.cookie)).statusCode, 404);
+  assert.equal((await put({ on: "yes" })).statusCode, 422);
+  // 설정만 바꾸고 공개는 꺼져 있으면 링크가 열리지 않는다
+  const { token } = (await put({ showMoods: false })).json().share;
+  assert.equal((await call("GET", `/p/${token}`)).statusCode, 404);
+  assert.equal((await put({ on: true })).json().share.token, token);
+  // 로그인 없이 공개 페이지를 본다: 제목·날짜·사진만, 본문·기록 id·(꺼 둔) 기분은 없다
+  const open = await call("GET", `/p/${token}`);
+  assert.equal(open.statusCode, 200);
+  const pub = open.json();
+  assert.equal(pub.owner.nickname, "alice");
+  assert.equal(pub.project.tag.name, "물길");
+  assert.equal(pub.project.items[0].title, "첫 줄 제목");
+  assert.equal(pub.project.items[0].id, undefined);
+  assert.equal(pub.project.items[0].mood, "");
+  assert.deepEqual(pub.project.moods, {});
+  assert.doesNotMatch(open.body, /본문은 공개되지/);
+  const photo = pub.project.items[0].photo.replace(/^\/api/, "");
+  assert.equal((await call("GET", photo)).statusCode, 200);
+  // 기분 공개를 켜면 기분이 보인다
+  await put({ showMoods: true });
+  assert.deepEqual((await call("GET", `/p/${token}`)).json().project.moods, {
+    뿌듯해요: 1,
+  });
+  // 프로젝트에 없는 사진은 공개 토큰으로 열리지 않는다
+  assert.equal(
+    (
+      await call(
+        "GET",
+        `/assets/${hidden.uploadIds[0]}?project=${encodeURIComponent(token)}`,
+      )
+    ).statusCode,
+    404,
+  );
+  // 기록을 숨기면 그 사진도 닫히고, 공개할 기록이 없으면 링크가 닫힌다
+  await put({ hiddenIds: [r.id] });
+  assert.equal((await call("GET", photo)).statusCode, 404);
+  assert.equal((await call("GET", `/p/${token}`)).statusCode, 404);
+  // 공개를 끄면 링크가 닫힌다
+  await put({ hiddenIds: [], on: false });
+  assert.equal((await call("GET", `/p/${token}`)).statusCode, 404);
+  assert.equal((await call("GET", photo)).statusCode, 404);
 });

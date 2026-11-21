@@ -102,20 +102,3 @@ export type Source = {
   sourceRecordIds?: string[];
   assets: { id: string; url: string; mimeType: string; filename: string }[];
 };
-export type Section = {
-  id: string;
-  type: string;
-  text: string;
-  evidenceIds: string[];
-  layout: string;
-  sources?: Source[];
-};
-export type Draft = {
-  id: string;
-  version: number;
-  baseSiteVersion: number;
-  evidenceIds: string[];
-  description: string;
-  sections: Section[];
-  status: string;
-};

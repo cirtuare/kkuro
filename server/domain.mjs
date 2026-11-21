@@ -96,28 +96,6 @@ export function domain(store) {
         : null,
     };
   }
-  function canShare(source, user, seen = new Set()) {
-    if (!readable(source, user) || seen.has(source.id)) return false;
-    seen.add(source.id);
-    if (source.sourceEvidenceId) {
-      const nested = store.get(source.sourceEvidenceId);
-      if (!nested || !canShare(store.get(nested.sourceId), user, new Set(seen)))
-        return false;
-    }
-    for (const key of dependencies(source)) {
-      const nested = store.get(key);
-      if (!nested || !canShare(store.get(nested.sourceId), user, new Set(seen)))
-        return false;
-    }
-    if (source.ownerId === user.id) return true;
-    const permission = source.externalUse;
-    return (
-      member(source, user) &&
-      (permission?.mode === "accepted_participants" ||
-        (permission?.mode === "selected_participants" &&
-          permission.allowedUserIds?.includes(user.id)))
-    );
-  }
   const read = (key, user, kind) => {
     const d = find(key, kind);
     if (!readable(d, user)) fail(404, "NOT_FOUND", "자료를 찾을 수 없어요.");
@@ -187,13 +165,7 @@ export function domain(store) {
   }
   function dependencies(source) {
     return source.kind === "letter"
-      ? [
-          ...new Set(
-            (source.blocks ?? [])
-              .filter((b) => source.selectedBlockIds?.includes(b.id))
-              .flatMap((b) => b.evidenceIds),
-          ),
-        ]
+      ? [...new Set((source.blocks ?? []).flatMap((b) => b.evidenceIds))]
       : source.kind === "contribution"
         ? (source.evidenceIds ?? [])
         : [];
@@ -289,12 +261,9 @@ export function domain(store) {
       ...d,
       ...(d.kind === "letter"
         ? {
-            blocks: d.blocks.filter((b) => d.selectedBlockIds.includes(b.id)),
-            text: d.blocks
-              .filter((b) => d.selectedBlockIds.includes(b.id))
-              .map((b) => b.text)
-              .join("\n"),
-            title: "선택한 성장 편지",
+            blocks: d.blocks,
+            text: d.blocks.map((b) => b.text).join("\n"),
+            title: "성장 편지",
             evidenceIds: dependencies(d),
           }
         : {}),
@@ -490,59 +459,7 @@ export function domain(store) {
       return response;
     });
   }
-  // Site cover look: one main color + emoji stickers placed freely (x,y in % of the cover).
-  // any single emoji (incl. skin tones / ZWJ sequences), nothing else
-  const EMOJI =
-    /^\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic}|[\u{1F3FB}-\u{1F3FF}])*$/u;
-  const DEFAULT_THEME = { color: "#2b52a3", stickers: [] };
-  function themeOf(userId) {
-    const row = db
-      .prepare("SELECT body FROM site_decor WHERE userId=?")
-      .get(userId);
-    return row ? JSON.parse(row.body) : DEFAULT_THEME;
-  }
-  function setTheme(userId, body) {
-    const { color, stickers, cover } = body ?? {};
-    const pct = (n) => typeof n === "number" && n >= 0 && n <= 100;
-    if (typeof color !== "string" || !/^#[0-9a-f]{6}$/i.test(color))
-      fail(422, "INVALID_THEME", "색을 다시 골라주세요.");
-    if (
-      !Array.isArray(stickers) ||
-      stickers.length > 12 ||
-      stickers.some(
-        (x) =>
-          typeof x?.e !== "string" ||
-          x.e.length > 20 ||
-          !EMOJI.test(x.e) ||
-          !pct(x.x) ||
-          !pct(x.y),
-      )
-    )
-      fail(422, "INVALID_THEME", "스티커는 12개까지 표지 안에 놓을 수 있어요.");
-    // cover = preset id of /design/cover-NN.webp; omitted when none
-    if (cover != null && !/^0[1-8]$/.test(cover))
-      fail(422, "INVALID_THEME", "표지 이미지를 다시 골라주세요.");
-    const theme = {
-      ...(cover ? { cover } : {}),
-      color: color.toLowerCase(),
-      stickers: stickers.map((x) => ({
-        e: x.e,
-        x: Math.round(x.x * 10) / 10,
-        y: Math.round(x.y * 10) / 10,
-      })),
-    };
-    db.prepare(
-      "INSERT INTO site_decor VALUES(?,?) ON CONFLICT(userId) DO UPDATE SET body=excluded.body",
-    ).run(userId, JSON.stringify(theme));
-    return theme;
-  }
-  function site(user) {
-    const row = db.prepare("SELECT * FROM sites WHERE ownerId=?").get(user.id);
-    return row
-      ? { ...JSON.parse(row.body), version: row.version }
-      : { version: 0, sections: [], appliedDraftId: null };
-  }
-  function preview(sections, user, publicOnly = false) {
+  function preview(sections, user) {
     const statuses = {};
     const versions = {};
     const excludedItems = [];
@@ -552,14 +469,11 @@ export function domain(store) {
       const sources = [];
       for (const key of section.evidenceIds ?? []) {
         const result = evidence(key, user);
-        if (publicOnly && result.source && !canShare(result.source, user))
-          result.sourceStatus = "unavailable";
         statuses[key] = result.sourceStatus;
         versions[key] = result.currentVersion;
         if (result.sourceStatus !== "current") {
           excludedItems.push({ id: key, reason: result.sourceStatus });
-          if (publicOnly || result.sourceStatus === "unavailable")
-            valid = false;
+          if (result.sourceStatus === "unavailable") valid = false;
         }
         if (
           result.source &&
@@ -567,27 +481,7 @@ export function domain(store) {
           (!section.displayEvidenceIds ||
             section.displayEvidenceIds.includes(key))
         ) {
-          const view = sourceView(result.source, user);
-          sources.push(
-            publicOnly
-              ? Object.fromEntries(
-                  [
-                    "id",
-                    "kind",
-                    "title",
-                    "text",
-                    "caption",
-                    "activityDate",
-                    "url",
-                    "assets",
-                    "uploadIds",
-                    "tags",
-                  ]
-                    .filter((k) => view[k] !== undefined)
-                    .map((k) => [k, view[k]]),
-                )
-              : view,
-          );
+          sources.push(sourceView(result.source, user));
         }
       }
       if (valid) rendered.push({ ...section, sources });
@@ -599,145 +493,6 @@ export function domain(store) {
       excludedItems,
     };
   }
-  function checkDraft(key, user, version) {
-    const d = own(key, user, "draft");
-    integer(version, "초안 버전", 1);
-    if (d.status === "applied" || d.version !== version)
-      fail(
-        409,
-        "DRAFT_CONFLICT",
-        "다른 곳에서 초안이 바뀌었어요. 새 내용을 불러와주세요.",
-      );
-    return d;
-  }
-  function createDraft(user, body) {
-    const saved = site(user);
-    if (
-      body.baseSiteVersion !== undefined &&
-      body.baseSiteVersion !== saved.version
-    )
-      fail(409, "SITE_CONFLICT", "저장된 사이트가 바뀌었어요.");
-    const selected = checkedEvidence(body.evidenceIds ?? [], user);
-    return store.insert("draft", user, {
-      baseSiteVersion: saved.version,
-      status: "editing",
-      evidenceIds: selected,
-      description: "",
-      sections: saved.sections,
-    });
-  }
-  function updateInputs(key, user, body) {
-    return store.transaction(() => {
-      const d = checkDraft(key, user, body.expectedVersion);
-      const p = {};
-      for (const f of ["description", "emphasis", "layoutRequest"])
-        if (body[f] !== undefined) p[f] = string(body[f], f, 5000);
-      if (body.evidenceIds !== undefined)
-        p.evidenceIds = checkedEvidence(body.evidenceIds, user);
-      return store.save(d, p);
-    });
-  }
-  function updateSection(key, sectionId, user, body) {
-    return store.transaction(() => {
-      uuid(sectionId);
-      const d = checkDraft(key, user, body.expectedVersion);
-      choice(body.action, ["upsert", "remove"], "작업");
-      const sections = [...d.sections];
-      const index = sections.findIndex((s) => s.id === sectionId);
-      const previous = sections[index] ?? {
-        id: sectionId,
-        type: "text",
-        text: "",
-        evidenceIds: [],
-        layout: "stack",
-      };
-      if (body.action === "remove") {
-        if (index >= 0) sections.splice(index, 1);
-      } else {
-        if (index === -1 && sections.length >= 30)
-          fail(422, "SECTION_LIMIT", "섹션은 30개까지 추가할 수 있어요.");
-        const next = { ...previous };
-        if (body.text !== undefined)
-          next.text = string(body.text, "내용", 10000);
-        if (body.type !== undefined)
-          next.type = choice(
-            body.type,
-            ["text", "gallery", "project", "links"],
-            "섹션",
-          );
-        if (body.layout !== undefined)
-          next.layout = choice(body.layout, ["stack", "split"], "배치");
-        if (body.evidenceIds !== undefined)
-          next.evidenceIds = checkedEvidence(body.evidenceIds, user);
-        if (index >= 0) sections.splice(index, 1);
-        const position =
-          body.position === undefined
-            ? index < 0
-              ? sections.length
-              : index
-            : integer(body.position, "순서", 0, sections.length);
-        sections.splice(position, 0, next);
-      }
-      const next = store.save(d, { sections });
-      return { draftVersion: next.version, sections: next.sections };
-    });
-  }
-  function apply(key, user, body) {
-    return store.transaction(() => {
-      const original = own(key, user, "draft");
-      if (original.status === "applied")
-        return {
-          siteVersion: original.appliedSiteVersion,
-          appliedDraftId: key,
-        };
-      const d = checkDraft(key, user, body.expectedVersion);
-      const current = site(user);
-      if (current.version !== body.expectedSiteVersion)
-        fail(
-          409,
-          "SITE_CONFLICT",
-          "저장된 사이트가 바뀌었어요. 새 초안에서 이어주세요.",
-        );
-      const checked = preview(d.sections, user);
-      const replacements = {};
-      for (const [key, status] of Object.entries(checked.evidenceStatus)) {
-        if (status === "unavailable")
-          fail(
-            409,
-            "EVIDENCE_UNAVAILABLE",
-            "사용할 수 없는 자료를 빼고 저장해주세요.",
-          );
-        if (status === "review_required") {
-          const e = evidence(key, user);
-          if (
-            body.acknowledgedEvidenceVersions?.[key] !== e.currentVersion ||
-            e.source.sourceEvidenceId ||
-            dependencies(e.source).length
-          )
-            fail(
-              409,
-              "EVIDENCE_CHANGED",
-              "바뀐 원본을 확인한 뒤 저장해주세요.",
-            );
-          replacements[key] = evidenceFor(e.source, user).id;
-        }
-      }
-      const sections = d.sections.map((s) => ({
-        ...s,
-        evidenceIds: s.evidenceIds.map((key) => replacements[key] ?? key),
-      }));
-      const version = current.version + 1;
-      db.prepare(
-        "INSERT INTO sites(ownerId,version,body) VALUES(?,?,?) ON CONFLICT(ownerId) DO UPDATE SET version=excluded.version,body=excluded.body",
-      ).run(
-        user.id,
-        version,
-        JSON.stringify({ sections, appliedDraftId: key }),
-      );
-      store.save(d, { status: "applied", appliedSiteVersion: version });
-      return { siteVersion: version, appliedDraftId: key };
-    });
-  }
   return {
     find,
     own,
@@ -748,10 +503,6 @@ export function domain(store) {
     blocked,
     publicProfile,
     handleOf,
-    themeOf,
-    setTheme,
-    DEFAULT_THEME,
-    canShare,
     viewerEvidence,
     checkedEvidence,
     message,
@@ -765,11 +516,6 @@ export function domain(store) {
     altQuestionTexts,
     answer,
     question,
-    site,
     preview,
-    createDraft,
-    updateInputs,
-    updateSection,
-    apply,
   };
 }

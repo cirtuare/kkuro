@@ -2,7 +2,7 @@
   <img src="public/kkuro.svg" alt="꾸로 캐릭터" width="88" height="88" />
   <h1>꾸로 · KKURO</h1>
   <p><strong>우리의 순간, 나의 이야기.</strong></p>
-  <p>사진으로 남긴 활동을 회고하고,<br />나만의 웹사이트로 엮어 공유하는 서비스입니다.</p>
+  <p>사진과 기분으로 남긴 활동을 회고하고,<br />프로젝트별로 돌아보는 개인 성장 기록 서비스입니다.</p>
   <p>
     <a href="https://kkuro.cirtuare.workers.dev"><strong>꾸로 시작하기 ↗</strong></a>
     &nbsp;·&nbsp;
@@ -23,35 +23,21 @@
 
 ## 순간이 이야기가 되기까지
 
-**기록하기 → 함께 돌아보기 → 나의 웹사이트 만들기 → 선택해서 공유하기**
+**기록하기 → 꾸로와 돌아보기 → 성장 편지 → 프로젝트 돌아보기**
 
-사진 한 장과 짧은 이야기로 시작합니다. 함께한 사람을 연결하고, 꾸로의 질문에 답하며 내가 맡은 역할과 선택을 돌아봅니다. 쌓인 기록과 결과물은 직접 편집하거나 AI의 도움을 받아 웹사이트로 만들 수 있습니다.
+사진 한 장과 지금의 기분으로 시작합니다. 꾸로의 질문에 답하며 내가 맡은 역할과 선택을 돌아보고, 쌓인 기록은 프로젝트별 대시보드와 성장 편지로 돌아봅니다. 함께한 사람을 초대해 같은 기록을 볼 수도 있습니다.
 
 | 경험 | 할 수 있는 일 |
 | --- | --- |
-| **활동 기록** | 사진·결과물 등록, 프로젝트 태그, 활동일과 나의 역할 정리 |
+| **활동 기록** | 사진·결과물 등록, 기분(감정 칩), 프로젝트 태그, 활동일과 나의 역할 정리 |
 | **함께 남기는 기록** | 참여 요청·수락, 공동 기록, 댓글·이모지 반응, 기록에서 이어지는 DM |
 | **꾸로와 회고** | 기본·AI 질문, 답변 수정과 이어 쓰기, 주간 질문, 성장 편지 |
-| **나의 웹사이트** | 자료 선택, 글·사진 배치, AI 작성 도우미, 초안 복구, 미리보기·저장 |
-| **내가 정하는 공유** | 공개할 글과 자료 선택, 링크 발급·회수, 원본 권한 변경 반영 |
+| **프로젝트** | 내 기록 탭의 첫 화면. 표지 카드 → 프로젝트 페이지(사진 그리드·바로 추가·주별 기록 막대·감정 도넛), 링크로 공개 |
 | **내 기록 관리** | 통합 검색·필터, 프로필, 질문·앱 알림 설정, 차단·신고, 계정 탈퇴 |
 
-학교 인증·학교 공개를 제외한 **PRD Must 25개**를 구현했습니다. 기능별 검증 범위와 운영 한계는 [구현 현황](docs/implementation.md)에 기록합니다.
+기능별 검증 범위와 운영 한계는 [구현 현황](docs/implementation.md)에 기록합니다. (웹사이트 작성·공유 기능은 제거했습니다.)
 
-<details>
-<summary><strong>웹사이트 작성·공유 화면 더 보기</strong></summary>
-
-### 기록을 고르고, 나의 문장으로
-
-![자료 선택과 AI 도우미가 연결된 웹사이트 작성 화면](design/screenshots/editor-desktop.png)
-
-### 보여주고 싶은 이야기만
-
-![선택한 글과 자료를 보여주는 공유 웹사이트](design/screenshots/public-site.png)
-
-[모바일 피드](design/screenshots/feed-mobile.png) · [모바일 공동 기록](design/screenshots/shared-record-mobile.png) · [모바일 편집기](design/screenshots/editor-mobile.png)
-
-</details>
+[모바일 피드](design/screenshots/feed-mobile.png) · [모바일 프로젝트](design/screenshots/projects-mobile.png) · [공개 프로젝트](design/screenshots/project-public-mobile.png) · [모바일 공동 기록](design/screenshots/shared-record-mobile.png)
 
 ## 기술 구성
 
@@ -61,7 +47,7 @@
 | **서버·배포** | Cloudflare Workers · Static Assets · Fetch API |
 | **데이터** | SQLite 기반 Durable Object |
 | **인증·파일** | Supabase Auth · 카카오 OAuth(PKCE) · 비공개 Storage |
-| **AI** | OpenRouter — 회고 질문·성장 편지·웹사이트 구성 |
+| **AI** | OpenRouter — 회고 질문·성장 편지 |
 | **로컬 개발** | Fastify · Node.js 내장 SQLite · 로컬 파일 저장 |
 | **검증** | Node.js Test Runner · workerd · Playwright · GitHub Actions |
 
