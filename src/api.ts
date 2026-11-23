@@ -80,7 +80,7 @@ export type User = {
   profileImageUrl?: string | null;
   profileUploadId?: string | null;
 };
-export type Tag = { id: string; name: string };
+export type Tag = { id: string; name: string; ended?: boolean };
 export type Source = {
   id: string;
   kind: string;

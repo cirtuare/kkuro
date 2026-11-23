@@ -14,6 +14,7 @@ import {
   Empty,
   Loading,
   go,
+  dateLabel,
   useLoad,
   usePaged,
 } from "./ui";
@@ -53,31 +54,31 @@ export function UserSearch({
   }
   return (
     <div className="people-search">
-      <form
-        className="inline-form"
-        onSubmit={(e) => {
-          e.preventDefault();
-          setSearch(query.trim());
-        }}
-      >
+      <div className="inline-form" role="search">
         <label className="search-field">
           <span className="sr-only">{label} (이름이나 @아이디)</span>
           <Icon name="search" size={18} />
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                setSearch(query.trim());
+              }
+            }}
             maxLength={100}
             placeholder="이름이나 @아이디로 찾기"
           />
         </label>
-        <Button type="submit" secondary disabled={!query.trim()}>
+        <Button
+          secondary
+          disabled={!query.trim()}
+          onClick={() => setSearch(query.trim())}
+        >
           검색
         </Button>
-      </form>
-      <p className="helper">
-        친구 이름이나 @아이디로 찾아요. 아이디는 친구의 마이페이지에서 볼 수
-        있어요.
-      </p>
+      </div>
       <ErrorBox message={error} />
       {!search && !!recentPeople.length && (
         <div className="person-results">
@@ -242,33 +243,14 @@ export function SourceExtras({
   reload: () => void;
   children?: ReactNode;
 }) {
-  const owner = source.ownerId === user.id,
-    plural = source.kind === "record" ? "records" : "artifacts";
+  const owner = source.ownerId === user.id;
   const [error, setError] = useState(""),
-    [note, setNote] = useState(""),
     [busy, setBusy] = useState(false);
-  const [role, setRole] = useState(""),
-    [reason, setReason] = useState("");
-  const [evidenceIds, setEvidenceIds] = useState<string[]>([]);
-  const evidence = usePaged<Source>(
-    "/me/materials?kinds=record,artifact,reflection",
-  );
-  const [pickedScope, setScope] = useState("");
-  const scope = source.tags?.some((t) => t.id === pickedScope)
-    ? pickedScope
-    : "";
-  useEffect(() => {
-    setEvidenceIds(details.contribution?.evidenceIds ?? []);
-    setRole(details.contribution?.role ?? "");
-    setReason(details.contribution?.reason ?? "");
-  }, [details.contribution]);
-  async function act(run: () => Promise<unknown>, message: string) {
+  async function act(run: () => Promise<unknown>) {
     setBusy(true);
     setError("");
     try {
       await run();
-      setNote(message);
-      reload();
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -278,11 +260,7 @@ export function SourceExtras({
   return (
     <section className="source-extras">
       <ErrorBox message={error} />
-      {note && (
-        <p role="status" className="helper">
-          {note}
-        </p>
-      )}
+      {children}
       {source.kind === "record" && (
         <>
           <Reactions source={source} details={details} reload={reload} />
@@ -290,215 +268,43 @@ export function SourceExtras({
           {!owner && <RecordReply recordId={source.id} />}
         </>
       )}
-      {/* 초대·공개 범위는 더보기 밖으로 꺼내 항상 보이게 한다 (UT U1·U11·U13) */}
-      {owner && (
-        <section className="access-box">
-          <h2>게시글 공개 범위</h2>
-          <label>
-            <span className="sr-only">기록 공개 범위</span>
-            <select
-              value={source.visibility}
-              disabled={busy}
-              onChange={(e) =>
-                act(
-                  () =>
-                    api(`/${plural}/${source.id}/visibility`, "PATCH", {
-                      visibility: e.target.value,
-                    }),
-                  "공개 범위를 바꿨어요.",
-                )
-              }
-            >
-              <option value="private">나만 보기</option>
-              <option value="participants">함께한 친구</option>
-            </select>
-          </label>
-          <p className="helper">
-            {source.visibility === "private"
-              ? "지금은 나만 볼 수 있어요."
-              : "내가 초대해서 수락한 친구도 볼 수 있어요."}
-          </p>
-        </section>
-      )}
-      {owner && source.kind === "record" && (
-        <section className="access-box">
-          <h2>게시글을 공개할 친구 선택</h2>
-          <p className="helper">
-            친구가 수락하면 공개 범위가 '함께한 친구'일 때 이 기록을 보고
-            댓글·반응을 남길 수 있어요. 기록을 고치거나 지우는 건 나만 할 수
-            있어요.
-          </p>
-          {!!details.participants?.length && (
-            <div className="tag-row">
-              {details.participants.map((p: any) => (
-                <span className="tag" key={p.id}>
-                  {p.nickname}
-                </span>
-              ))}
-            </div>
-          )}
-          {!!source.tags?.length && (
-            <label>
-              공개 범위
-              <select value={scope} onChange={(e) => setScope(e.target.value)}>
-                <option value="">이 기록만</option>
-                {source.tags.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    #{t.name} 프로젝트의 내 기록 모두
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          <UserSearch
-            action="참여 요청 보내기"
-            exclude={details.participants?.map((p: any) => p.id)}
-            onSelect={async (u) => {
-              const hint =
-                source.visibility === "private"
-                  ? " 공개 범위가 '나만 보기'라 수락해도 아직 볼 수 없어요."
-                  : "";
-              if (scope) {
-                const r = await api(`/tags/${scope}/collaborations`, "POST", {
-                  userIds: [u.id],
-                });
-                setNote(
-                  `${u.nickname}님에게 #${r.tag.name} 기록 ${r.records}개의 참여 요청을 보냈어요.${hint}`,
-                );
-              } else {
-                await api(`/records/${source.id}/collaborations`, "POST", {
-                  userIds: [u.id],
-                });
-                setNote(`${u.nickname}님에게 참여 요청을 보냈어요.${hint}`);
-              }
-            }}
-          />
-        </section>
-      )}
-      <section className="manage">
-        <h2>함께한 사람과 나의 역할</h2>
-        {!owner && (
-          <div className="tag-row">
-            {details.participants?.map((p: any) => (
-              <span className="tag" key={p.id}>
-                {p.nickname}
-              </span>
-            ))}
-          </div>
-        )}
-        {details.capabilities?.canLeave && (
-          <Button
-            secondary
-            disabled={busy}
-            onClick={() =>
-              act(async () => {
-                await api(`/records/${source.id}/collaborations/me`, "PATCH", {
-                  action: "leave",
-                });
-                go("/library");
-              }, "공동 기록 연결을 해제했어요.")
-            }
-          >
-            참여 연결 해제
-          </Button>
-        )}
-        {details.capabilities?.canContribute && (
-          <form
-            className="stack-form"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void act(
-                () =>
-                  api(`/${plural}/${source.id}/contributions/me`, "PUT", {
-                    role,
-                    reason,
-                    evidenceIds,
-                  }),
-                "나의 역할을 저장했어요.",
-              );
-            }}
-          >
-            <label>
-              내가 맡은 역할
-              <textarea
-                value={role}
-                onChange={(e) => setRole(e.target.value)}
-                maxLength={1000}
-                required
-                placeholder="이 활동에서 내가 직접 한 일"
-              />
-            </label>
-            <label>
-              이렇게 선택한 이유
-              <textarea
-                value={reason}
-                onChange={(e) => setReason(e.target.value)}
-                maxLength={2000}
-              />
-            </label>
-            <details>
-              <summary>내 역할을 설명할 자료 선택</summary>
-              {evidence.data?.items.map((s) => (
-                <label className="check-label" key={s.evidenceId}>
-                  <input
-                    type="checkbox"
-                    checked={evidenceIds.includes(s.evidenceId)}
-                    onChange={(e) =>
-                      setEvidenceIds(
-                        e.target.checked
-                          ? [...evidenceIds, s.evidenceId]
-                          : evidenceIds.filter((key) => key !== s.evidenceId),
-                      )
-                    }
-                  />
-                  {s.title || s.caption || s.text || "사진 기록"}
-                </label>
-              ))}
-              {evidence.data?.nextCursor && (
-                <Button secondary onClick={evidence.more}>
-                  자료 더 보기
-                </Button>
-              )}
-              <ErrorBox message={evidence.error} />
-            </details>
-            <Button secondary type="submit" disabled={busy}>
-              내 역할 저장
-            </Button>
-          </form>
-        )}
-        {!owner && (
-          <div className="button-row">
-            {source.kind === "record" && (
-              <Button
-                secondary
-                onClick={() => go(`/messages?record=${source.id}`)}
-              >
-                함께한 활동 돌아보기
-              </Button>
-            )}
-          </div>
-        )}
-        {!owner && (
-          <>
-            <Button
-              secondary
+      {!owner && (
+        <div className="detail-foot">
+          {details.capabilities?.canLeave && (
+            <button
+              className="text-button muted"
               disabled={busy}
               onClick={() =>
                 act(async () => {
-                  await api(`/blocks/${source.ownerId}`, "PUT", {});
+                  await api(
+                    `/records/${source.id}/collaborations/me`,
+                    "PATCH",
+                    { action: "leave" },
+                  );
                   go("/library");
-                }, "사용자를 차단했어요.")
+                })
               }
             >
-              작성자 차단
-            </Button>
-            {source.kind === "record" && (
-              <ReportForm type="record" targetId={source.id} />
-            )}
-          </>
-        )}
-        {children}
-      </section>
+              참여 연결 해제
+            </button>
+          )}
+          <button
+            className="text-button muted"
+            disabled={busy}
+            onClick={() =>
+              act(async () => {
+                await api(`/blocks/${source.ownerId}`, "PUT", {});
+                go("/library");
+              })
+            }
+          >
+            작성자 차단
+          </button>
+          {source.kind === "record" && (
+            <ReportForm type="record" targetId={source.id} />
+          )}
+        </div>
+      )}
     </section>
   );
 }
@@ -574,80 +380,103 @@ function Comments({ source, user }: { source: Source; user: User }) {
     <section className="comments">
       <h2>댓글</h2>
       <ErrorBox message={error || failure} />
-      {data?.items.map((c) => (
-        <article key={c.id} className="comment">
-          <strong>{c.author?.nickname}</strong>
-          <p>{c.text}</p>
-          {c.ownerId === user.id ? (
-            <div className="button-row">
-              <button
-                className="text-button"
-                onClick={() => {
-                  setEdit(c.id);
-                  setText(c.text);
-                }}
-              >
-                댓글 수정
-              </button>
-              <button
-                className="text-button"
-                onClick={async () => {
-                  try {
-                    await api(`/comments/${c.id}`, "DELETE");
-                    reload();
-                  } catch (e) {
-                    setFailure((e as Error).message);
-                  }
-                }}
-              >
-                댓글 삭제
-              </button>
+      {data?.items.map((c) => {
+        const nick: string = c.author?.nickname ?? "";
+        const kkuro = nick === "꾸로";
+        return (
+          <article key={c.id} className="comment">
+            <Face
+              nickname={nick}
+              src={
+                kkuro ? "/design/kkuro-pose-a.svg" : c.author?.profileImageUrl
+              }
+            />
+            <div className="comment-main">
+              <p>
+                <strong>{nick}</strong> {c.text}
+              </p>
+              <div className="comment-meta">
+                {c.createdAt && <time>{dateLabel(c.createdAt)}</time>}
+                {c.ownerId === user.id ? (
+                  <>
+                    <button
+                      className="text-button"
+                      onClick={() => {
+                        setEdit(c.id);
+                        setText(c.text);
+                      }}
+                    >
+                      수정
+                    </button>
+                    <button
+                      className="text-button"
+                      onClick={async () => {
+                        try {
+                          await api(`/comments/${c.id}`, "DELETE");
+                          reload();
+                        } catch (e) {
+                          setFailure((e as Error).message);
+                        }
+                      }}
+                    >
+                      삭제
+                    </button>
+                  </>
+                ) : (
+                  !kkuro && <ReportForm type="comment" targetId={c.id} />
+                )}
+              </div>
             </div>
-          ) : (
-            <ReportForm type="comment" targetId={c.id} />
-          )}
-        </article>
-      ))}
+          </article>
+        );
+      })}
       {data?.nextCursor && (
         <Button secondary onClick={more}>
           댓글 더 보기
         </Button>
       )}
-      <form onSubmit={submit} className="dm-composer comment-composer">
+      <form onSubmit={submit} className="comment-composer">
+        <Face nickname={user.nickname} src={user.profileImageUrl} />
         <label className="sr-only" htmlFor="comment-text">
           {edit ? "댓글 고치기" : "댓글 남기기"}
         </label>
-        <textarea
+        <input
           id="comment-text"
           value={text}
           onChange={(e) => setText(e.target.value)}
           maxLength={2000}
-          rows={1}
-          placeholder={edit ? "댓글 고치기" : "댓글 남기기..."}
+          placeholder={edit ? "댓글 고치기" : "댓글 달기..."}
           required
         />
+        {edit && (
+          <button
+            type="button"
+            className="text-button"
+            onClick={() => {
+              setEdit(undefined);
+              setText("");
+            }}
+          >
+            취소
+          </button>
+        )}
         <button
           type="submit"
-          className="send-button"
-          aria-label={edit ? "댓글 수정 저장" : "댓글 보내기"}
+          className="text-button post"
           disabled={busy || !text.trim()}
         >
-          <Icon name="send" size={22} />
+          {edit ? "저장" : "게시"}
         </button>
       </form>
-      {edit && (
-        <button
-          type="button"
-          className="text-button"
-          onClick={() => {
-            setEdit(undefined);
-            setText("");
-          }}
-        >
-          수정 취소
-        </button>
-      )}
     </section>
+  );
+}
+// 댓글용 작은 아바타: 사진이 없으면 이니셜
+function Face({ nickname, src }: { nickname: string; src?: string | null }) {
+  return (
+    <span className="avatar">
+      {src ? <img src={src} alt="" /> : nickname.slice(0, 1)}
+    </span>
   );
 }
 function RecordReply({ recordId }: { recordId: string }) {
