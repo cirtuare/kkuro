@@ -832,9 +832,53 @@ export async function createApp(options = {}) {
       .list("reflection_answer")
       .filter((s) => s.ownerId === req.user.id),
   }));
-  api("POST", "/reflection-sessions/:id/answers", (req, reply) => {
+  // 마무리 댓글은 고정 문구로 먼저 저장되고(domain.finishReflection), AI가 되면 같은 댓글의 문구만 바꾼다.
+  // ponytail: 댓글당 한 번만 시도(polished), 동의 없음·한도·오류는 고정 문구 유지 — 재시도 없음
+  async function polishClosing(sessionId, user) {
+    const session = store.get(sessionId);
+    const record = session?.recordId && store.get(session.recordId);
+    const comment =
+      record &&
+      store.list("comment").find((c) => c.recordId === record.id && c.system);
+    if (
+      !ai.enabled ||
+      !comment ||
+      comment.polished ||
+      session.questionIndex < 3
+    )
+      return;
+    store.save(comment, { polished: true }, { bump: false });
+    try {
+      const qa = store
+        .list("reflection_answer")
+        .filter((a) => a.sessionId === session.id && !a.deletedAt)
+        .reverse() // store.list는 최신순이라 뒤집어 질문 순서로
+        .map((a) => ({
+          question: (store.get(a.questionId)?.text ?? "").slice(0, 300),
+          answer: a.text.slice(0, 1000),
+        }));
+      const text = await withAiBudget(
+        store,
+        user,
+        () =>
+          ai.closing({
+            caption: (record.caption ?? "").slice(0, 2000),
+            moods: record.moods ?? (record.mood ? [record.mood] : []),
+            skills: record.skills ?? [],
+            qa,
+          }),
+        { scope: "closing:", limit: 30 },
+      );
+      store.save(store.get(comment.id), { text }, { bump: false });
+    } catch {
+      // 고정 문구가 이미 달려 있다
+    }
+  }
+  api("POST", "/reflection-sessions/:id/answers", async (req, reply) => {
+    const out = d.answer(req.user, req.params.id, req.body);
+    await polishClosing(req.params.id, req.user);
     reply.code(201);
-    return d.answer(req.user, req.params.id, req.body);
+    return out;
   });
   api("POST", "/reflection-sessions/:id/reroll", async (req) => {
     const s = d.own(req.params.id, req.user, "reflection_session");
@@ -863,8 +907,8 @@ export async function createApp(options = {}) {
       text,
     );
   });
-  api("PATCH", "/reflection-sessions/:id", (req) =>
-    store.transaction(() => {
+  api("PATCH", "/reflection-sessions/:id", async (req) => {
+    const out = store.transaction(() => {
       const s = d.own(req.params.id, req.user, "reflection_session");
       const action = choice(
         req.body.action,
@@ -888,8 +932,10 @@ export async function createApp(options = {}) {
       const next = store.save(s, patch, { bump: false });
       if (next.questionIndex >= 3) d.finishReflection(next, req.user);
       return { session: next, question: d.question(next, req.user) };
-    }),
-  );
+    });
+    await polishClosing(req.params.id, req.user);
+    return out;
+  });
   api("PATCH", "/reflection-answers/:id", (req) =>
     store.transaction(() => {
       const a = d.own(req.params.id, req.user, "reflection_answer");

@@ -236,3 +236,66 @@ test("records without a project use the overall kkuro chat, and skipping also co
     true,
   );
 });
+
+async function finishThree(call, user, r) {
+  const { sessions } = json(
+    await call("GET", "/me/reflections", undefined, user.cookie),
+  );
+  const session = sessions.find((s) => s.recordId === r.id);
+  let q = session.question;
+  for (let i = 0; i < 3; i++) {
+    q = json(
+      await call(
+        "POST",
+        `/reflection-sessions/${session.id}/answers`,
+        { questionId: q.id, clientMessageId: randomUUID(), text: `답 ${i}` },
+        user.cookie,
+      ),
+      201,
+    ).nextQuestion;
+  }
+  return json(
+    await call("GET", `/records/${r.id}/comments`, undefined, user.cookie),
+  ).items;
+}
+
+test("closing comment is written by AI, falls back to the fixed text without consent or on failure", async (t) => {
+  const seen = [];
+  let down = false;
+  const { call, user, record } = await setup(t, {
+    ai: {
+      enabled: true,
+      model: "test/model",
+      closing: async (input) => {
+        seen.push(input);
+        if (down) throw Error("down");
+        return "질문을 고른 네 선택이 멋졌어. 다음에도 남겨줘!";
+      },
+    },
+  });
+  const alice = await user("alice");
+  const comments = await finishThree(call, alice, await record(alice));
+  assert.equal(comments.length, 1);
+  assert.equal(
+    comments[0].text,
+    "질문을 고른 네 선택이 멋졌어. 다음에도 남겨줘!",
+  );
+  assert.equal(comments[0].author.nickname, "꾸로");
+  assert.equal(seen.length, 1);
+  assert.deepEqual(
+    seen[0].qa.map((x) => x.answer),
+    ["답 0", "답 1", "답 2"],
+  );
+  // AI 실패: 고정 문구가 그대로 남는다
+  down = true;
+  const failed = await finishThree(call, alice, await record(alice));
+  assert.match(failed[0].text, /세 가지 질문에 모두 답해줘서/);
+  // 동의하지 않은 사용자는 AI를 부르지 않는다
+  down = false;
+  const before = seen.length;
+  const bob = await user("bob");
+  await call("PATCH", "/me/preferences", { aiConsent: false }, bob.cookie);
+  const plain = await finishThree(call, bob, await record(bob));
+  assert.match(plain[0].text, /세 가지 질문에 모두 답해줘서/);
+  assert.equal(seen.length, before); // 동의하지 않은 bob은 AI를 부르지 않는다
+});
