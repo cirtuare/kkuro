@@ -19,6 +19,8 @@ import {
   usePaged,
 } from "./ui";
 
+import { sourceTitle } from "./ui";
+
 export function UserSearch({
   onSelect,
   label = "함께한 사람 찾기",
@@ -639,7 +641,9 @@ export function Inbox() {
                 onClick={() =>
                   go(
                     item.conversation.kind === "kkuro"
-                      ? "/messages"
+                      ? item.conversation.projectId
+                        ? `/messages?project=${item.conversation.projectId}`
+                        : "/messages"
                       : `/conversations/${item.conversation.id}`,
                   )
                 }
@@ -674,6 +678,21 @@ export function Inbox() {
         )}
       </main>
     </>
+  );
+}
+// 인스타 스토리 답장처럼 대화에 붙는 기록 카드 (사진·제목, 누르면 기록으로)
+export function RecordCard({ recordId }: { recordId: string }) {
+  const { data } = useLoad<{ record: Source }>(`/records/${recordId}`);
+  const r = data?.record;
+  if (!r) return null;
+  return (
+    <button className="story-reply" onClick={() => go(`/records/${r.id}`)}>
+      {r.assets?.[0] && <img src={r.assets[0].url} alt="" />}
+      <span>
+        {r.tags?.[0] && <small>{r.tags[0].name}</small>}
+        <strong>{sourceTitle(r)}</strong>
+      </span>
+    </button>
   );
 }
 export function HumanChat({
@@ -772,14 +791,7 @@ export function HumanChat({
                     : "전송됨"}
                 </small>
               )}
-              {m.record && (
-                <button
-                  className="text-button"
-                  onClick={() => go(`/records/${m.record.id}`)}
-                >
-                  연결된 기록 보기
-                </button>
-              )}
+              {m.record && <RecordCard recordId={m.record.id} />}
               {m.recordUnavailable && (
                 <small>더 이상 볼 수 없는 기록이에요.</small>
               )}

@@ -305,6 +305,7 @@ export function domain(store) {
       ...(d.kind === "record"
         ? { moods: d.moods ?? (d.mood ? [d.mood] : []) }
         : {}),
+      ...(d.kind === "record" ? { reflectionDone: !!d.reflectionDone } : {}),
       authorId: d.ownerId,
       author,
       tags: (d.tagIds ?? [])
@@ -336,6 +337,9 @@ export function domain(store) {
     "그 과정에서 네가 맡은 일은 뭐였어?",
     "다시 해본다면 어떤 점을 바꾸고 싶어?",
   ];
+  // 프로젝트(태그)별 꾸로 채팅은 `kkuro-<userId>:<tagId>`, 태그 없는 기록·자유 대화는 `kkuro-<userId>`
+  const chatId = (user, tagId) =>
+    tagId ? `kkuro-${user.id}:${tagId}` : `kkuro-${user.id}`;
   function message(user, body) {
     const { sequence } = db
       .prepare(
@@ -360,7 +364,7 @@ export function domain(store) {
             m.kindOfMessage === "question",
         ) ??
       message(user, {
-        conversationId: `kkuro-${user.id}`,
+        conversationId: chatId(user, session.tagId),
         sessionId: session.id,
         kindOfMessage: "question",
         questionIndex: session.questionIndex,
@@ -394,7 +398,7 @@ export function domain(store) {
         const session = own(prompt.sessionId, user, "reflection_session");
         return {
           session,
-          conversationId: `kkuro-${user.id}`,
+          conversationId: chatId(user, session.tagId),
           question: question(session, user),
         };
       }
@@ -406,18 +410,40 @@ export function domain(store) {
           "RECORD_CHANGED",
           "질문을 만드는 동안 기록이 바뀌었어요. 새 기록을 확인한 뒤 다시 시작해주세요.",
         );
+      // 기록 하나에 직접 회고 세션은 하나: 이미 있으면 이어서 한다 (빠져나왔다가 '이 기록 돌아보기'로 다시 들어오는 경우)
+      const prior =
+        !generated &&
+        record &&
+        store
+          .list("reflection_session")
+          .find((s) => s.ownerId === user.id && s.recordId === record.id);
+      if (prior) {
+        const session = store.save(
+          prior,
+          { status: prior.questionIndex < 3 ? "active" : "completed" },
+          { bump: false },
+        );
+        return {
+          session,
+          conversationId: chatId(user, session.tagId),
+          question: question(session, user),
+        };
+      }
+      const first = MOODS[record?.moods?.[0] ?? record?.mood];
       const session = store.insert("reflection_session", user, {
         recordId: record?.id ?? null,
         sourceEvidenceId: record ? viewerEvidence(record, user) : null,
-        tagId: body.tagId ? tags([body.tagId], user)[0] : null,
+        tagId: body.tagId
+          ? tags([body.tagId], user)[0]
+          : (record?.tagIds?.[0] ?? null),
         promptId: body.promptId ?? null,
         status: "active",
         questionIndex: 0,
         questionSource: generated ? "ai" : "manual",
         ...(generated
           ? { questions: generated.questions, aiModel: generated.model }
-          : record?.mood && MOODS[record.mood]
-            ? { questions: [MOODS[record.mood], ...questionTexts.slice(1)] }
+          : first
+            ? { questions: [first, ...questionTexts.slice(1)] }
             : {}),
       });
       if (prompt)
@@ -428,9 +454,22 @@ export function domain(store) {
         );
       return {
         session,
-        conversationId: `kkuro-${user.id}`,
+        conversationId: chatId(user, session.tagId),
         question: question(session, user),
       };
+    });
+  }
+  const CLOSING =
+    "세 가지 질문에 모두 답해줘서 고마워. 이 기록에서 네가 한 일과 느낀 점이 잘 남았어. 다음에도 기억에 남는 순간이 생기면 기록으로 남겨줘!";
+  // 3번째 질문까지 끝나면 그 기록에 꾸로가 마무리 댓글을 달고 '이 기록 돌아보기'를 닫는다 (기록당 한 번)
+  function finishReflection(session, user) {
+    const record = session.recordId && store.get(session.recordId);
+    if (!record || record.reflectionDone) return;
+    store.save(record, { reflectionDone: true }, { bump: false });
+    store.insert("comment", user, {
+      recordId: record.id,
+      system: true,
+      text: CLOSING,
     });
   }
   function answer(user, key, body) {
@@ -460,12 +499,17 @@ export function domain(store) {
           sessionId: key,
           questionId,
           text,
-          sourceEvidenceId: session.sourceEvidenceId,
+          // 기록이 그 사이 고쳐졌을 수 있으니 답하는 시점의 기록을 근거로 삼는다
+          sourceEvidenceId:
+            (session.recordId &&
+              store.get(session.recordId) &&
+              viewerEvidence(store.get(session.recordId), user)) ||
+            session.sourceEvidenceId,
         }),
         user,
       );
       message(user, {
-        conversationId: `kkuro-${user.id}`,
+        conversationId: chatId(user, session.tagId),
         sessionId: key,
         kindOfMessage: "answer",
         answerId: a.id,
@@ -480,6 +524,7 @@ export function domain(store) {
         },
         { bump: false },
       );
+      if (next.questionIndex >= 3) finishReflection(next, user);
       const response = {
         answer: a,
         nextQuestion: question(next, user),
@@ -544,6 +589,8 @@ export function domain(store) {
     sourceInput,
     sourceView,
     startReflection,
+    finishReflection,
+    chatId,
     swapQuestion,
     altQuestionTexts,
     answer,

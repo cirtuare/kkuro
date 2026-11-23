@@ -735,12 +735,7 @@ export async function createApp(options = {}) {
         if (kind === "record" && req.body.friendIds !== undefined)
           collab.tagFriends(item, req.body.friendIds, req.user);
         if (kind === "record")
-          jobs.recordPrompt({
-            eventId: item.id,
-            eventType: "record_created",
-            recordId: item.id,
-            recipientUserId: req.user.id,
-          });
+          d.startReflection(req.user, { recordId: item.id });
         return store.get(item.id);
       });
       reply.code(201);
@@ -784,11 +779,7 @@ export async function createApp(options = {}) {
   api("GET", "/search", (req) => {
     const term = string(req.query.q ?? "", "검색어", 100).toLocaleLowerCase();
     return sourceList(
-      [
-        ...store.list("record"),
-        ...store.list("artifact"),
-        ...store.list("reflection_answer"),
-      ].filter((r) =>
+      [...store.list("record"), ...store.list("artifact")].filter((r) =>
         `${r.title ?? ""} ${r.caption ?? ""} ${r.text ?? ""}`
           .toLocaleLowerCase()
           .includes(term),
@@ -895,6 +886,7 @@ export async function createApp(options = {}) {
         };
       }
       const next = store.save(s, patch, { bump: false });
+      if (next.questionIndex >= 3) d.finishReflection(next, req.user);
       return { session: next, question: d.question(next, req.user) };
     }),
   );

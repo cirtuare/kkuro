@@ -3724,3 +3724,12 @@ strong {
 .letter-wait img {
   width: 160px;
 }
+/* chat */
+button.story-reply {
+  width: 100%;
+  border: 0;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}

@@ -19,6 +19,21 @@ export function community(store, d, ai) {
   function conversation(key, user) {
     if (key === `kkuro-${user.id}`)
       return { id: key, kind: "kkuro", title: "꾸로", memberIds: [user.id] };
+    // 프로젝트별 꾸로 채팅: kkuro-<userId>:<tagId>
+    if (key.startsWith(`kkuro-${user.id}:`)) {
+      const projectId = key.slice(`kkuro-${user.id}:`.length);
+      const tag = db
+        .prepare("SELECT name FROM tags WHERE id=? AND ownerId=?")
+        .get(projectId, user.id);
+      if (!tag) fail(404, "NOT_FOUND", "대화를 찾을 수 없어요.");
+      return {
+        id: key,
+        kind: "kkuro",
+        projectId,
+        title: `꾸로 · ${tag.name}`,
+        memberIds: [user.id],
+      };
+    }
     const c = d.find(key, "conversation");
     if (!c.memberIds.includes(user.id))
       fail(404, "NOT_FOUND", "대화를 찾을 수 없어요.");
@@ -528,7 +543,15 @@ export function community(store, d, ai) {
               c.recordId === req.params.id &&
               !d.blocked(c.ownerId, req.user.id),
           )
-          .map((c) => ({ ...c, author: d.publicProfile(c.ownerId) })),
+          .map((c) =>
+            c.system
+              ? {
+                  ...c,
+                  ownerId: "kkuro",
+                  author: { id: "kkuro", nickname: "꾸로" },
+                }
+              : { ...c, author: d.publicProfile(c.ownerId) },
+          ),
         req.query,
         "createdAt",
         "asc",
@@ -546,6 +569,7 @@ export function community(store, d, ai) {
     });
     api("PATCH", "/comments/:id", (req) => {
       const c = d.own(req.params.id, req.user, "comment");
+      if (c.system) fail(403, "FORBIDDEN", "꾸로의 댓글은 고칠 수 없어요.");
       d.read(c.recordId, req.user, "record");
       return {
         comment: store.save(c, {
@@ -557,6 +581,7 @@ export function community(store, d, ai) {
       const c = store.get(req.params.id);
       if (!c || c.kind !== "comment" || c.ownerId !== req.user.id)
         fail(404, "NOT_FOUND", "댓글을 찾을 수 없어요.");
+      if (c.system) fail(403, "FORBIDDEN", "꾸로의 댓글은 지울 수 없어요.");
       if (!c.deletedAt) store.save(c, { text: "", deletedAt: now() });
       reply.code(204);
     });
@@ -580,8 +605,23 @@ export function community(store, d, ai) {
       reply.code(204);
     });
     api("GET", "/conversations", (req) => {
+      // 꾸로 채팅: 전체 하나 + 대화가 있는 프로젝트별 (사라진 프로젝트는 뺀다)
+      const prefix = `kkuro-${req.user.id}:`;
+      const projects = [
+        ...new Set(
+          store
+            .list("message")
+            .map((m) => m.conversationId)
+            .filter((c) => c.startsWith(prefix)),
+        ),
+      ].filter((c) =>
+        db
+          .prepare("SELECT 1 FROM tags WHERE id=? AND ownerId=?")
+          .get(c.slice(prefix.length), req.user.id),
+      );
       const list = [
         { id: `kkuro-${req.user.id}`, createdAt: req.user.createdAt },
+        ...projects.map((id) => ({ id, createdAt: req.user.createdAt })),
         ...store
           .list("conversation")
           .filter((c) => c.memberIds.includes(req.user.id)),
@@ -751,6 +791,8 @@ export function community(store, d, ai) {
       );
       if (type === "record") d.read(target.id, req.user, type);
       if (type === "comment") d.read(target.recordId, req.user, "record");
+      if (target.system)
+        fail(403, "FORBIDDEN", "꾸로의 댓글은 신고할 수 없어요.");
       if (type === "message") conversation(target.conversationId, req.user);
       const report = store.insert("report", req.user, {
         targetType: type,
