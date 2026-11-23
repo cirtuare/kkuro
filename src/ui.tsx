@@ -261,6 +261,50 @@ export function MoodPicker({
     </div>
   );
 }
+// 역량 칩 ("무엇을 배운 것 같아?"): 선택 사항, 최대 3개. 서버 SKILLS와 같은 목록
+export const SKILLS = [
+  "문제 해결 능력",
+  "협업 능력",
+  "의사소통 능력",
+  "창의적 사고",
+  "자기 관리",
+  "끈기",
+];
+export function SkillPicker({
+  value,
+  onChange,
+  label = "무엇을 배운 것 같아?",
+}: {
+  value: string[];
+  onChange: (v: string[]) => void;
+  label?: string;
+}) {
+  return (
+    <div className="field">
+      <span className="field-label">
+        {label} <small>(3개까지)</small>
+      </span>
+      <div className="mood-chips" role="group" aria-label={label}>
+        {SKILLS.map((m) => {
+          const on = value.includes(m);
+          return (
+            <button
+              type="button"
+              aria-pressed={on}
+              key={m}
+              disabled={!on && value.length >= 3}
+              onClick={() =>
+                onChange(on ? value.filter((v) => v !== m) : [...value, m])
+              }
+            >
+              {m}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 export function Sheet({
   onClose,
   children,

@@ -11,6 +11,15 @@ import {
   url,
 } from "./validation.mjs";
 
+// 역량 칩 ("무엇을 배운 것 같아?"): src/ui.tsx SKILLS와 같은 목록
+export const SKILLS = [
+  "문제 해결 능력",
+  "협업 능력",
+  "의사소통 능력",
+  "창의적 사고",
+  "자기 관리",
+  "끈기",
+];
 export function domain(store) {
   const { db } = store;
   const find = (key, kind) => {
@@ -217,6 +226,12 @@ export function domain(store) {
       patch.mood = body.mood
         ? choice(body.mood, Object.keys(MOODS), "감정")
         : "";
+    if (kind === "record" && (create || body.skills !== undefined)) {
+      const skills = body.skills ?? [];
+      if (!Array.isArray(skills) || new Set(skills).size > 3)
+        fail(422, "INVALID_INPUT", "역량은 3개까지 고를 수 있어요.");
+      patch.skills = [...new Set(skills)].map((v) => choice(v, SKILLS, "역량"));
+    }
     if (create || body.visibility !== undefined)
       patch.visibility = choice(
         body.visibility ?? "private",

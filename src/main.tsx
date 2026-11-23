@@ -22,6 +22,7 @@ import {
   Header,
   LabeledIcon,
   MoodPicker,
+  SkillPicker,
   MOODS,
   sourceTitle,
   dateLabel,
@@ -433,6 +434,7 @@ function SourceForm({
     const m = new URLSearchParams(location.search).get("mood") ?? "";
     return MOODS.includes(m) ? m : "";
   });
+  const [skills, setSkills] = useState<string[]>([]);
   const [sourceRecordIds, setSourceRecordIds] = useState<string[]>([]);
   const [linkNote, setLinkNote] = useState("");
   const linkedRecords = usePaged<Source>("/me/records");
@@ -458,6 +460,7 @@ function SourceForm({
           setKeepUploads(s.uploadIds);
           setVisibility(s.visibility);
           setMood(s.mood ?? "");
+          setSkills(s.skills ?? []);
           setSourceRecordIds(s.sourceRecordIds ?? []);
         })
         .catch((e) => setError(e.message));
@@ -503,7 +506,7 @@ function SourceForm({
       setProgress("기록 저장 중");
       const body = {
         caption,
-        ...(kind === "record" ? { mood } : {}),
+        ...(kind === "record" ? { mood, skills } : {}),
         title,
         url: link,
         activityDate,
@@ -611,6 +614,9 @@ function SourceForm({
             </div>
           )}
           {kind === "record" && <MoodPicker value={mood} onChange={setMood} />}
+          {kind === "record" && (
+            <SkillPicker value={skills} onChange={setSkills} />
+          )}
           {kind === "artifact" && (
             <>
               <p className="helper">
@@ -838,6 +844,15 @@ function Detail({
           s && (
             <>
               <SourceCard source={s} />
+              {!!data[kind].skills?.length && (
+                <div className="tag-row" role="group" aria-label="배운 역량">
+                  {(data[kind].skills as string[]).map((k) => (
+                    <span className="tag" key={k}>
+                      {k}
+                    </span>
+                  ))}
+                </div>
+              )}
               <SourceExtras
                 source={s}
                 user={user}

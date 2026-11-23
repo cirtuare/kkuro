@@ -3510,3 +3510,13 @@ strong {
   color: var(--muted);
   font-size: 12px;
 }
+
+/* 역량 칩 */
+.mood-chips button[aria-pressed="true"] {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: white;
+}
+.mood-chips button:disabled {
+  opacity: 0.5;
+}
