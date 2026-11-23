@@ -13,7 +13,7 @@
     "test": "node --test tests/*.test.mjs",
     "test:e2e": "playwright test",
     "format": "prettier --write src server tests *.ts *.json",
-    "test:fetch": "TEST_FETCH_RUNTIME=true node --test tests/api.test.mjs tests/community.test.mjs tests/activity.test.mjs",
+    "test:fetch": "TEST_FETCH_RUNTIME=true node --test tests/api.test.mjs tests/community.test.mjs tests/activity.test.mjs tests/skills.test.mjs tests/usersearch.test.mjs tests/monthly-letter.test.mjs tests/tagfriends.test.mjs",
     "test:worker": "node tools/test-worker.mjs",
     "deploy": "npm run build && wrangler deploy"
   },

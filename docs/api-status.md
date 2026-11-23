@@ -114,4 +114,5 @@
 
 > 2026-11-20: 나의 웹사이트·공유 링크·AI 작성 도우미·원본 외부 사용 범위 기능을 삭제했다. 위 '제거' API는 서버에서 더 이상 제공하지 않는다. 대신 `GET /me/projects?days=N`(프로젝트별 기록·감정 집계)을 추가했다. 운영 DB의 기존 `sites`·`shares` 등 표는 남겨 두었다(데이터 삭제 아님).
 
+> 2026-11-23: Figma 주석 반영. 기록에 `skills`(역량, 최대 3개: 문제 해결 능력·협업 능력·의사소통 능력·창의적 사고·자기 관리·끈기) 추가. `GET /users?q=`는 정확한 @아이디 또는 이름 2글자 이상 포함 검색(최대 20명, 차단·본인 제외). `GET/PUT /me/projects/:tagId/friends`(태그별 함께하는 친구, 최대 20명): 저장하면 그 태그의 내 기록에 초대, 이후 그 태그로 만든 기록은 자동 초대되고 visibility를 안 보내면 `participants`. 성장 편지는 회고마다 만들지 않고, 선호 설정 `letterDay`(1–28, 0=말일·기본) 이후 처음 `GET /letters`를 부를 때 지난 편지 다음 날부터 그날까지를 묶어 한 번(`automatic`, `period` YYYY-MM) 만든다.
 > 2026-11-21: 프로젝트 API 정리. `GET /me/projects`는 기간 필터 없이 프로젝트(태그)별 `items`(내 기록·결과물의 제목·날짜·기분·대표 사진)와 `share`({token,on,showMoods,hiddenIds})를 준다. 공개 설정: `PUT /me/projects/:tagId/share`(on·showMoods·hiddenIds 토글, 처음 부르면 만들고 링크는 껐다 켜도 같다), `GET /p/:token`(로그인 없이 보기: 공개 켠 프로젝트의 숨기지 않은 기록의 사진·제목·날짜, showMoods면 기분. 본문·회고·댓글·친구·기록 id 제외), `GET /assets/:id?project=:token`(그 프로젝트에 보이는 사진만).
