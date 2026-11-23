@@ -237,15 +237,20 @@ export function community(store, d, ai) {
   }
   function install(api, jobs, sourceList) {
     api("GET", "/users", (req) => {
-      // exact @id match only: no browsing or partial-name search of other users
-      const q = string(req.query.q, "아이디", 100, 1)
-        .toLocaleLowerCase()
-        .replace(/^@/, "");
-      const found = db
+      // Exact @id, or name (nickname) contains q. Privacy trade-off: anyone signed in can
+      // find others by a 2+ char name fragment, so names are semi-public; capped at 20 hits,
+      // no 1-char browsing, and a leading "@" means "@id only". Blocked/inactive users never show.
+      const raw = string(req.query.q, "아이디", 100, 1);
+      const q = raw.toLocaleLowerCase().replace(/^@/, "");
+      const byName = !raw.startsWith("@") && [...q].length >= 2;
+      const rows = db
         .prepare(
-          "SELECT u.id,u.nickname,u.createdAt FROM handles h JOIN users u ON u.id=h.userId WHERE h.handle=?",
+          `SELECT u.id,u.nickname,u.createdAt,h.handle=? AS exact FROM users u LEFT JOIN handles h ON h.userId=u.id
+           WHERE h.handle=? ${byName ? "OR instr(lower(u.nickname),lower(?))>0" : ""} LIMIT 60`,
         )
-        .all(q)
+        .all(q, q, ...(byName ? [q] : []));
+      // ponytail: LIMIT 60 before the block/self filter; a name shared by >60 users may hide some. Add FTS/paging if that happens.
+      const found = rows
         .filter(
           (u) =>
             u.id !== req.user.id &&
@@ -254,15 +259,24 @@ export function community(store, d, ai) {
         )
         .map((u) => {
           const p = d.publicProfile(u.id);
+          const name = u.nickname.toLowerCase();
           return {
             id: u.id,
             nickname: u.nickname,
             handle: p.handle,
             createdAt: u.createdAt,
             profileImageUrl: p.profileImageUrl,
+            // sort key: @id match, then name prefix, then name contains
+            rank: (u.exact ? "0" : name.startsWith(q) ? "1" : "2") + name,
           };
-        });
-      return page(found, req.query);
+        })
+        .sort((a, b) => (a.rank < b.rank ? -1 : a.rank > b.rank ? 1 : 0))
+        .slice(0, 20);
+      const result = page(found, req.query, "rank", "asc");
+      return {
+        ...result,
+        items: result.items.map(({ rank, ...u }) => u),
+      };
     });
     // 초대 한 건: 이미 대기·수락 중이면 그대로 돌려준다
     function invite(source, key, user, notified) {
