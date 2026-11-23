@@ -130,7 +130,12 @@ export function activity({
   }
   function weekly(at = Date.now()) {
     let count = 0;
-    for (const u of db.prepare("SELECT id FROM users").all()) {
+    // 주간 알림을 켠 사용자만(설정을 저장한 적 없으면 기본값이 꺼짐이라 설정 문서가 없다)
+    for (const u of db
+      .prepare(
+        "SELECT ownerId AS id FROM documents WHERE kind='preferences' AND deletedAt IS NULL AND json_extract(body,'$.weeklyEnabled')=1",
+      )
+      .all()) {
       if (!d.activeUser(u.id)) continue;
       const p = preferences(u),
         local = localParts(p, at);
@@ -163,7 +168,7 @@ export function activity({
   }
   function tick(at = Date.now()) {
     weekly(at);
-    for (const prompt of store.list("prompt")) {
+    for (const prompt of store.active("prompt", ["scheduled", "snoozed"])) {
       if (
         !["scheduled", "snoozed"].includes(prompt.status) ||
         Date.parse(prompt.scheduledAt) > at ||
@@ -215,7 +220,7 @@ export function activity({
         });
       });
     }
-    for (const n of store.list("notification")) {
+    for (const n of store.active("notification", ["queued"])) {
       if (n.status !== "queued") continue;
       const user = { id: n.ownerId },
         p = preferences(user);
@@ -548,7 +553,7 @@ export function activity({
     running = (async () => {
       tick(at);
       for (const initial of store
-        .list("job")
+        .active("job", ["queued", "running"])
         .filter(
           (j) =>
             (j.status === "queued" && j.nextAttemptAt <= at) ||
@@ -854,16 +859,20 @@ export function activity({
     run,
     schedule,
     nextWake() {
-      const work =
-        store
-          .list("job")
-          .some((j) => ["queued", "running"].includes(j.status)) ||
-        store
-          .list("prompt")
-          .some((p) => ["scheduled", "snoozed"].includes(p.status)) ||
-        store.list("notification").some((n) => n.status === "queued") ||
-        store.list("preferences").some((p) => p.weeklyEnabled);
-      return work ? Date.now() + 60000 : null;
+      // 처리할 일이 있으면 1분 뒤, 주간 알림만 남았으면 5분 뒤(ponytail: 주간 알림은 5분 정밀도로 충분)
+      if (
+        store.active("job", ["queued", "running"]).length ||
+        store.active("prompt", ["scheduled", "snoozed"]).length ||
+        store.active("notification", ["queued"]).length
+      )
+        return Date.now() + 60000;
+      return db
+        .prepare(
+          "SELECT 1 FROM documents WHERE kind='preferences' AND deletedAt IS NULL AND json_extract(body,'$.weeklyEnabled')=1 LIMIT 1",
+        )
+        .get()
+        ? Date.now() + 300000
+        : null;
     },
   };
 }

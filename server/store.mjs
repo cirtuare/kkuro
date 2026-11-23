@@ -9,6 +9,9 @@ export function initializeSchema(db) {
     CREATE TABLE IF NOT EXISTS sessions(hash TEXT PRIMARY KEY,userId TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,expiresAt INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS documents(id TEXT PRIMARY KEY,kind TEXT NOT NULL,ownerId TEXT NOT NULL REFERENCES users(id),version INTEGER NOT NULL DEFAULT 1,createdAt TEXT NOT NULL,updatedAt TEXT NOT NULL,deletedAt TEXT,body TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS documents_owner_kind ON documents(ownerId,kind,createdAt);
+    CREATE INDEX IF NOT EXISTS documents_kind ON documents(kind,deletedAt,createdAt);
+    CREATE INDEX IF NOT EXISTS documents_status ON documents(kind,json_extract(body,'$.status'));
+    CREATE INDEX IF NOT EXISTS documents_weekly ON documents(kind,json_extract(body,'$.weeklyEnabled'));
     CREATE TABLE IF NOT EXISTS tags(id TEXT PRIMARY KEY,ownerId TEXT NOT NULL REFERENCES users(id),name TEXT NOT NULL,normalizedName TEXT NOT NULL,endedAt TEXT,UNIQUE(ownerId,normalizedName));
     CREATE TABLE IF NOT EXISTS message_keys(scope TEXT NOT NULL,key TEXT NOT NULL,payload TEXT NOT NULL,response TEXT NOT NULL,PRIMARY KEY(scope,key));
     CREATE TABLE IF NOT EXISTS ai_usage(userId TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,day TEXT NOT NULL,attempts INTEGER NOT NULL,PRIMARY KEY(userId,day));
@@ -61,6 +64,15 @@ export function documentStore(db, transaction) {
           "SELECT * FROM documents WHERE kind=? AND deletedAt IS NULL ORDER BY createdAt DESC,id DESC",
         )
         .all(kind)
+        .map(unpack);
+    },
+    // 처리 대기 항목만(상태 인덱스): 알람이 job·prompt·notification 전체를 매번 읽지 않게 한다
+    active(kind, statuses) {
+      return db
+        .prepare(
+          `SELECT * FROM documents INDEXED BY documents_status WHERE kind=? AND deletedAt IS NULL AND json_extract(body,'$.status') IN (${statuses.map(() => "?").join(",")}) ORDER BY createdAt DESC,id DESC`,
+        )
+        .all(kind, ...statuses)
         .map(unpack);
     },
     insert(kind, user, body, key = id()) {

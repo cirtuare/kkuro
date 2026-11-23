@@ -45,9 +45,13 @@ export class KkuroDatabase extends DurableObject {
   async fetch(request) {
     await this.ready;
     const response = await this.app.fetch(request);
-    const next = this.app.jobs.nextWake();
-    if (next && (await this.ctx.storage.getAlarm()) === null)
-      await this.ctx.storage.setAlarm(next);
+    // 알람이 이미 1분 안에 걸려 있으면 대기 항목 조회를 건너뛴다 (요청마다 읽기 비용을 아끼기 위해)
+    const alarm = await this.ctx.storage.getAlarm();
+    if (alarm === null || alarm > Date.now() + 60000) {
+      const next = this.app.jobs.nextWake();
+      if (next && (alarm === null || next < alarm))
+        await this.ctx.storage.setAlarm(next);
+    }
     return response;
   }
   async alarm() {
