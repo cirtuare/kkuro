@@ -889,12 +889,7 @@ export async function createApp(options = {}) {
   }));
   api("POST", "/reflection-sessions/:id/answers", (req, reply) => {
     reply.code(201);
-    const result = d.answer(req.user, req.params.id, req.body);
-    jobs.completed(
-      req.user,
-      d.own(req.params.id, req.user, "reflection_session"),
-    );
-    return result;
+    return d.answer(req.user, req.params.id, req.body);
   });
   api("POST", "/reflection-sessions/:id/reroll", async (req) => {
     const s = d.own(req.params.id, req.user, "reflection_session");
@@ -946,7 +941,6 @@ export async function createApp(options = {}) {
         };
       }
       const next = store.save(s, patch, { bump: false });
-      jobs.completed(req.user, next);
       return { session: next, question: d.question(next, req.user) };
     }),
   );
