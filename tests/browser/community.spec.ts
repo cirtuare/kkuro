@@ -45,7 +45,7 @@ async function seed(context: BrowserContext) {
       uploadIds: [u.uploadId],
       caption: "함께 질문을 고른 순간",
       activityDate: "2026-11-05",
-      visibility: "participants",
+      moods: ["뿌듯해요"],
     })
   ).record;
 }
@@ -62,28 +62,28 @@ test("two people accept a shared record, comment, react, exchange DM, report and
   const errors: string[] = [];
   alice.on("pageerror", (e) => errors.push(e.message));
   bob.on("pageerror", (e) => errors.push(e.message));
-  await alice.goto(`/records/${record.id}`);
-  await alice.getByLabel("함께한 사람 찾기").fill(bobHandle);
+  // 기록 수정 화면에서 친구를 검색해 태그하면 수락 없이 바로 보이고, DM으로 기록 카드가 간다
+  await alice.goto(`/records/${record.id}/edit`);
+  await alice.getByLabel("태그할 친구 찾기 (이름이나 @아이디)").fill(bobHandle);
   await alice.getByRole("button", { name: "검색", exact: true }).click();
-  await alice
-    .getByRole("button", { name: /browser-bob.*참여 요청 보내기/ })
-    .click();
+  await alice.getByRole("button", { name: /browser-bob.*태그/ }).click();
   await expect(
-    alice.getByText("browser-bob님에게 참여 요청을 보냈어요."),
+    alice.getByRole("button", { name: "browser-bob 태그 해제" }),
   ).toBeVisible();
-  await bob.goto("/collaborations");
-  await bob.getByRole("button", { name: "참여 수락", exact: true }).click();
+  await alice.getByRole("button", { name: "기록에 저장하기" }).click();
+  await expect(
+    alice.getByRole("heading", { name: "기록 상세", exact: true }),
+  ).toBeVisible();
+  await bob.goto("/inbox");
+  await bob.getByText("기록에 태그했어요.").first().click();
+  await expect(bob.getByText("함께 질문을 고른 순간").first()).toBeVisible();
   await bob.goto(`/records/${record.id}`);
   await expect(
     bob.getByRole("img", { name: "함께 질문을 고른 순간" }),
   ).toBeVisible();
-  await bob.getByLabel("내가 맡은 역할").fill("질문을 검토했다");
-  await bob.getByRole("button", { name: "내 역할 저장" }).click();
   await bob.getByLabel("댓글 남기기").fill("함께해줘서 고마워");
-  await bob.getByRole("button", { name: "댓글 보내기" }).click();
-  await expect(
-    bob.getByText("함께해줘서 고마워", { exact: true }),
-  ).toBeVisible();
+  await bob.getByRole("button", { name: "게시", exact: true }).click();
+  await expect(bob.getByText("함께해줘서 고마워")).toBeVisible();
   await bob.getByRole("button", { name: "👏 반응" }).click();
   await expect(bob.getByRole("button", { name: "👏 반응" })).toHaveAttribute(
     "aria-pressed",
@@ -136,7 +136,7 @@ test("growth letter, reflection edit and notification preferences work in the UI
   const context = await browser.newContext(),
     page = await context.newPage();
   await signup(context, "browser-writer");
-  const r = await seed(context);
+  await seed(context);
   await page.goto("/letters");
   await page.getByRole("button", { name: "편지 받기" }).click();
   // 처음 AI를 쓰면 한 번 동의를 받는다 (무엇이/누가/보관 3줄)
@@ -156,20 +156,5 @@ test("growth letter, reflection edit and notification preferences work in the UI
   await expect(page.getByRole("button", { name: "저장했어요" })).toBeVisible();
   await page.reload();
   await expect(page.getByLabel("새 DM 알림 받기")).not.toBeChecked();
-  await page.goto(`/records/${r.id}`);
-  await page
-    .getByRole("button", { name: "이 기록 돌아보기", exact: true })
-    .click();
-  await page
-    .getByRole("button", { name: "이 기록 돌아보기", exact: true })
-    .click();
-  await page.getByLabel("꾸로에게 답변하기").fill("나는 질문을 골랐어");
-  await page.getByRole("button", { name: "답변 보내기" }).click();
-  await page.getByRole("button", { name: "답변 수정" }).click();
-  await page.getByLabel("회고 답변 고치기").fill("나는 질문의 순서를 골랐어");
-  await page.getByRole("button", { name: "수정한 답변 저장" }).click();
-  await expect(
-    page.getByText("나는 질문의 순서를 골랐어", { exact: true }),
-  ).toBeVisible();
   await context.close();
 });

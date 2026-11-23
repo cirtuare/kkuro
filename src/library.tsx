@@ -136,20 +136,9 @@ function Records({ kind, tag }: { kind: string; tag: string }) {
         </Empty>
       ) : (
         <div className="library-grid">
-          {data.items.map((s) =>
-            s.kind === "reflection_answer" ? (
-              <button
-                className="tile"
-                key={s.id}
-                aria-label="나의 회고"
-                onClick={() => go(`/evidence/${s.evidenceId}`)}
-              >
-                <span className="tile-text">{s.text}</span>
-              </button>
-            ) : (
-              <Tile key={s.id} s={s} />
-            ),
-          )}
+          {data.items.map((s) => (
+            <Tile key={s.id} s={s} />
+          ))}
         </div>
       )}
       {data?.nextCursor && (

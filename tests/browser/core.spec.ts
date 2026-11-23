@@ -1,62 +1,12 @@
 import { test, expect } from "@playwright/test";
 import path from "node:path";
 
-test("AI reflection is explicitly selected and provider failure leaves manual reflection usable", async ({
+test("project → photo record with mood chips → project chat → closing comment → project end letter, desktop and mobile", async ({
   page,
-}) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: "체험 계정으로 시작하기" }).click();
-  await expect(
-    page.getByRole("heading", { name: "꾸로", exact: true }),
-  ).toBeVisible();
-  const sources = await page.evaluate(async () =>
-    (await fetch("/api/me/records")).json(),
-  );
-  const recordId = sources.items[0].id;
-  await page.route("**/api/me/reflections", async (route) => {
-    const response = await route.fetch();
-    await route.fulfill({
-      response,
-      json: { ...(await response.json()), aiAvailable: true },
-    });
-  });
-  let attempts = 0;
-  await page.route("**/api/reflection-sessions", async (route) => {
-    const body = route.request().postDataJSON();
-    if (body.mode !== "ai") return route.continue();
-    attempts++;
-    expect(body.recordId).toBe(recordId);
-    await route.fulfill({
-      status: 503,
-      json: {
-        error: {
-          code: "AI_UNAVAILABLE",
-          message: "AI 질문을 만들지 못했어요. 기본 질문으로 시작해주세요.",
-        },
-      },
-    });
-  });
-  await page.goto(`/messages?record=${recordId}`);
-  await expect(
-    page.getByText(/이 기록의 글과 활동일이 AI에 전송돼요/),
-  ).toBeVisible();
-  expect(attempts).toBe(0);
-  await page.getByRole("button", { name: "AI 질문으로 돌아보기" }).click();
-  await expect(page.getByRole("alert")).toContainText(
-    "AI 질문을 만들지 못했어요.",
-  );
-  expect(attempts).toBe(1);
-  await page.getByRole("button", { name: "이 기록 돌아보기" }).click();
-  await expect(page.getByLabel("꾸로에게 답변하기")).toBeVisible();
-  expect(attempts).toBe(1);
-});
-
-test("photo → mood → reflection → project page → public link, desktop and mobile", async ({
-  page,
-  browser,
 }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
+  page.on("dialog", (d) => d.accept());
   await page.goto("/");
   await page.getByRole("button", { name: "체험 계정으로 시작하기" }).click();
   await expect(
@@ -73,6 +23,14 @@ test("photo → mood → reflection → project page → public link, desktop an
     path: "design/screenshots/feed-desktop.png",
     fullPage: true,
   });
+  // 프로젝트는 '내 기록 > 프로젝트'에서만 만든다
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/library");
+  await page.getByRole("button", { name: "새 프로젝트", exact: true }).click();
+  await page.getByLabel("프로젝트 이름").fill("인터뷰연습");
+  await page.getByRole("button", { name: "만들기" }).click();
+  await expect(page.getByRole("button", { name: /인터뷰연습/ })).toBeVisible();
+  await page.goto("/");
   await page
     .getByRole("button", { name: "오늘 기억에 남았던 순간은?" })
     .click();
@@ -82,20 +40,34 @@ test("photo → mood → reflection → project page → public link, desktop an
   await page
     .getByLabel("한 줄 설명")
     .fill("함께 질문을 바꾼 날\n더 구체적으로 물으니 새로운 이야기가 나왔다.");
-  await page.getByLabel("새 프로젝트 태그").fill("인터뷰연습");
-  await page.getByRole("button", { name: "추가", exact: true }).click();
-  await expect(page.getByRole("button", { name: "#인터뷰연습" })).toBeVisible();
+  // 태그는 만들지 않고 고르기만 한다 (1개)
+  await page.getByRole("button", { name: "인터뷰연습", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "인터뷰연습", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
   // 기분을 고르지 않으면 저장되지 않는다
   await page.getByRole("button", { name: "기록에 저장하기" }).click();
-  await expect(page.getByRole("alert")).toContainText("기분을 하나 골라줘");
-  await page.getByRole("radio", { name: "뿌듯해요" }).click();
+  await expect(page.getByRole("alert")).toContainText(
+    "기분을 하나 이상 골라줘",
+  );
+  // 기분·역량은 여러 개 + 직접 입력
+  await page.getByRole("button", { name: "뿌듯해요", exact: true }).click();
+  await page.getByRole("button", { name: "문제 해결 능력" }).click();
+  await page
+    .getByRole("button", { name: /무엇을 배운 것 같아.*직접 입력해서 추가/ })
+    .click();
+  await page.getByLabel(/무엇을 배운 것 같아.*직접 입력$/).fill("질문 설계");
+  await page.getByLabel(/무엇을 배운 것 같아.*직접 입력$/).press("Enter");
+  await expect(page.getByRole("button", { name: "질문 설계" })).toBeVisible();
   await page.getByRole("button", { name: "기록에 저장하기" }).click();
   await expect(
     page.getByRole("heading", { name: "기록 상세", exact: true }),
   ).toBeVisible();
-  await page
-    .getByRole("button", { name: "이 기록 돌아보기", exact: true })
-    .click();
+  // 상세에는 반응·댓글만 있다 (공개 범위·삭제는 수정 화면)
+  await expect(page.getByText("게시글 공개 범위")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "기록 삭제" })).toHaveCount(0);
+  const detailUrl = page.url();
+  // 프로젝트 채팅: 기록 카드 + 질문 3번
   await page
     .getByRole("button", { name: "이 기록 돌아보기", exact: true })
     .click();
@@ -113,9 +85,16 @@ test("photo → mood → reflection → project page → public link, desktop an
     ).toBeVisible();
   }
   await expect(page.locator(".reflection-done")).toBeVisible();
-  await page.setViewportSize({ width: 390, height: 844 });
+  // 3번 묻고 나면 꾸로가 그 기록에 마무리 댓글을 달고, 돌아보기 버튼은 사라진다
+  await page.goto(detailUrl);
+  await expect(
+    page.locator(".comment").getByText("꾸로").first(),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "이 기록 돌아보기", exact: true }),
+  ).toHaveCount(0);
   await page.goto("/library");
-  await page.getByRole("button", { name: /#인터뷰연습/ }).click();
+  await page.getByRole("button", { name: /인터뷰연습/ }).click();
   await expect(page.getByText("마음 그래프", { exact: true })).toBeVisible();
   await expect(page.getByText("뿌듯해요").first()).toBeVisible();
   await expect(
@@ -125,31 +104,9 @@ test("photo → mood → reflection → project page → public link, desktop an
   await page.getByRole("button", { name: "이 프로젝트에 추가" }).click();
   await page.getByRole("button", { name: "사진 기록 남기기" }).click();
   await expect(
-    page.getByRole("button", { name: "#인터뷰연습" }),
+    page.getByRole("button", { name: "인터뷰연습", exact: true }),
   ).toHaveAttribute("aria-pressed", "true");
   await page.goBack();
-  await page.getByRole("tab", { name: /공개 화면/ }).click();
-  await expect(page.getByText("공개하면 이렇게 보여요")).toBeVisible();
-  await page.getByLabel("링크로 공개하기").check();
-  await page.getByLabel("마음 그래프도 보이기").check();
-  await expect(page.getByText("방문자에게 이렇게 보여요")).toBeVisible();
-  const link = await page.getByLabel("공개 링크 주소").inputValue();
-  // 로그인하지 않은 사람도 공개 페이지를 본다
-  const visitor = await browser.newContext({
-    viewport: { width: 390, height: 844 },
-  });
-  const pub = await visitor.newPage();
-  await pub.goto(link);
-  await expect(pub.getByRole("heading", { name: "#인터뷰연습" })).toBeVisible();
-  await expect(pub.getByText(/by /)).toBeVisible();
-  await expect(
-    pub.getByRole("img", { name: "함께 질문을 바꾼 날" }),
-  ).toBeVisible();
-  await pub.screenshot({
-    path: "design/screenshots/project-public-mobile.png",
-    fullPage: true,
-  });
-  await visitor.close();
   await page.screenshot({
     path: "design/screenshots/projects-mobile.png",
     fullPage: true,
@@ -159,7 +116,11 @@ test("photo → mood → reflection → project page → public link, desktop an
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBe(true);
-  await page.getByRole("button", { name: "피드", exact: true }).click();
+  // 프로젝트 종료 → 프로젝트 성장 편지
+  await page.getByRole("button", { name: "프로젝트 종료" }).click();
+  await page.waitForURL(/\/letters\/[^/]+$/, { timeout: 30000 });
+  await expect(page.getByText("이 기간 네 마음 · 뿌듯해요 1번")).toBeVisible();
+  await page.goto("/");
   await expect(
     page.getByRole("img", { name: "함께 질문을 바꾼 날", exact: true }),
   ).toBeVisible();

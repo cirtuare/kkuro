@@ -201,36 +201,6 @@ export function Icon({ name, size = 22 }: { name: string; size?: number }) {
     </svg>
   );
 }
-export function Segmented({
-  label,
-  value,
-  options,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  options: { value: string; label: string }[];
-  onChange: (v: string) => void;
-}) {
-  return (
-    <div className="field">
-      <span className="field-label">{label}</span>
-      <div className="segmented" role="radiogroup" aria-label={label}>
-        {options.map((o) => (
-          <button
-            type="button"
-            role="radio"
-            aria-checked={value === o.value}
-            key={o.value}
-            onClick={() => onChange(o.value)}
-          >
-            {o.label}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
 // 감정 칩 (교수 면담 U25·U26): 기록의 최소 정보 단위
 export const MOODS = [
   "뿌듯해요",

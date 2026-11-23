@@ -131,7 +131,9 @@ export function Projects() {
               placeholder="프로젝트 이름"
             />
             <ErrorBox message={failure} />
-            <Button disabled={busy || !name.trim()}>만들기</Button>
+            <Button type="submit" disabled={busy || !name.trim()}>
+              만들기
+            </Button>
           </form>
         </Sheet>
       )}
@@ -342,7 +344,9 @@ export function ProjectPage({ tagId }: { tagId: string }) {
               onChange={(e) => setName(e.target.value)}
             />
             <ErrorBox message={failure} />
-            <Button disabled={busy || !name.trim()}>저장</Button>
+            <Button type="submit" disabled={busy || !name.trim()}>
+              저장
+            </Button>
           </form>
         </Sheet>
       )}
