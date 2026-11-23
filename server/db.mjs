@@ -18,7 +18,7 @@ export function database(path) {
     db.exec("BEGIN IMMEDIATE");
     try {
       db.exec(`ALTER TABLE tags RENAME TO legacy_school_tags;
-        CREATE TABLE tags(id TEXT PRIMARY KEY,ownerId TEXT NOT NULL REFERENCES users(id),name TEXT NOT NULL,normalizedName TEXT NOT NULL,UNIQUE(ownerId,normalizedName));
+        CREATE TABLE tags(id TEXT PRIMARY KEY,ownerId TEXT NOT NULL REFERENCES users(id),name TEXT NOT NULL,normalizedName TEXT NOT NULL,endedAt TEXT,UNIQUE(ownerId,normalizedName));
         DROP INDEX IF EXISTS documents_school_kind;
         ALTER TABLE documents DROP COLUMN schoolId;
         ALTER TABLE users DROP COLUMN schoolId;`);
@@ -40,12 +40,9 @@ export function database(path) {
               .get(row.ownerId, old.normalizedName);
             if (!tag) {
               tag = { id: id() };
-              db.prepare("INSERT INTO tags VALUES(?,?,?,?)").run(
-                tag.id,
-                row.ownerId,
-                old.name,
-                old.normalizedName,
-              );
+              db.prepare(
+                "INSERT INTO tags(id,ownerId,name,normalizedName) VALUES(?,?,?,?)",
+              ).run(tag.id, row.ownerId, old.name, old.normalizedName);
             }
             return tag.id;
           });

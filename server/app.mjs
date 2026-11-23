@@ -451,25 +451,18 @@ export async function createApp(options = {}) {
       "asc",
     );
   });
-  // 프로젝트(태그)별 모아보기 (교수 면담 U31). 내 기록·결과물만, 공개 페이지도 같은 모양을 쓴다
-  function projectsOf(ownerId, assetUrl) {
+  // 프로젝트(태그)별 모아보기 (교수 면담 U31). 내 태그는 기록이 없어도 모두 보인다
+  function projectsOf(ownerId) {
     const sources = [...store.list("record"), ...store.list("artifact")].filter(
       (s) => s.ownerId === ownerId && !s.deletedAt && s.tagIds?.length,
     );
-    const names = new Map(
-      db
-        .prepare("SELECT id,name FROM tags WHERE ownerId=?")
-        .all(ownerId)
-        .map((t) => [t.id, t.name]),
-    );
     const uploads = new Map(store.list("upload").map((u) => [u.id, u]));
-    const byTag = new Map();
-    for (const s of sources)
-      for (const t of s.tagIds)
-        if (names.has(t)) byTag.set(t, [...(byTag.get(t) ?? []), s]);
-    return [...byTag]
-      .map(([tagId, list]) => {
-        const items = list
+    return db
+      .prepare("SELECT id,name,endedAt FROM tags WHERE ownerId=?")
+      .all(ownerId)
+      .map((tag) => {
+        const items = sources
+          .filter((s) => s.tagIds.includes(tag.id))
           .sort((a, b) => b.activityDate.localeCompare(a.activityDate))
           .map((s) => {
             const photoId = (s.uploadIds ?? []).find((u) =>
@@ -484,124 +477,44 @@ export async function createApp(options = {}) {
                   : String(s.caption ?? "").split("\n")[0],
               date: s.activityDate,
               mood: s.mood ?? "",
+              moods: s.moods ?? (s.mood ? [s.mood] : []),
               photoId: photoId ?? "",
-              photo: photoId ? assetUrl(photoId) : "",
+              photo: photoId ? `/api/assets/${photoId}` : "",
             };
           });
         const dates = items.map((i) => i.date).sort();
         return {
-          tag: { id: tagId, name: names.get(tagId) },
+          tag: { id: tag.id, name: tag.name },
+          ended: !!tag.endedAt,
+          endedAt: tag.endedAt ?? null,
           count: items.length,
-          from: dates[0],
-          to: dates.at(-1),
-          moods: items.reduce(
-            (m, i) => (i.mood ? { ...m, [i.mood]: (m[i.mood] ?? 0) + 1 } : m),
-            {},
-          ),
+          from: dates[0] ?? null,
+          to: dates.at(-1) ?? null,
+          moods: items
+            .flatMap((i) => i.moods)
+            .reduce((m, x) => ({ ...m, [x]: (m[x] ?? 0) + 1 }), {}),
           items,
         };
       })
-      .sort((a, b) => b.to.localeCompare(a.to));
+      .sort((a, b) => (b.to ?? "").localeCompare(a.to ?? ""));
   }
-  const projectShare = (filter) => store.list("project_share").find(filter);
-  const shareOf = (ownerId, tagId) =>
-    projectShare((s) => s.ownerId === ownerId && s.tagId === tagId);
-  // 공개 버전: 숨긴 기록을 빼고, 기분 공개를 끄면 기분을 지운 뒤 다시 센다 (화면 미리보기도 같은 규칙)
-  function publicVersion(project, share) {
-    const items = project.items
-      .filter((i) => !share.hiddenIds.includes(i.id))
-      .map((i) => ({ ...i, mood: share.showMoods ? i.mood : "" }));
-    const dates = items.map((i) => i.date).sort();
-    return {
-      ...project,
-      count: items.length,
-      from: dates[0],
-      to: dates.at(-1),
-      moods: items.reduce(
-        (m, i) => (i.mood ? { ...m, [i.mood]: (m[i.mood] ?? 0) + 1 } : m),
-        {},
-      ),
-      items,
-    };
-  }
-  api("GET", "/me/projects", (req) => ({
-    projects: projectsOf(req.user.id, (u) => `/api/assets/${u}`).map((p) => {
-      const s = shareOf(req.user.id, p.tag.id);
-      return {
-        ...p,
-        share: s
-          ? {
-              token: s.token,
-              on: s.on,
-              showMoods: s.showMoods,
-              hiddenIds: s.hiddenIds,
-            }
-          : null,
-      };
+  api("GET", "/me/projects", (req) => ({ projects: projectsOf(req.user.id) }));
+  const ownTag = (req) =>
+    db
+      .prepare("SELECT * FROM tags WHERE id=? AND ownerId=?")
+      .get(req.params.tagId ?? req.params.id, req.user.id) ??
+    fail(404, "NOT_FOUND", "프로젝트를 찾을 수 없어요.");
+  // 프로젝트 종료: 되돌릴 수 없다. 편지를 먼저 만들어 보고(기록이 없으면 422) 성공하면 종료로 표시한다
+  api("POST", "/me/projects/:tagId/end", (req, reply) =>
+    store.transaction(() => {
+      const tag = ownTag(req);
+      if (tag.endedAt) fail(409, "PROJECT_ENDED", "이미 종료된 프로젝트예요.");
+      const l = jobs.projectLetter(req.user, tag);
+      db.prepare("UPDATE tags SET endedAt=? WHERE id=?").run(now(), tag.id);
+      reply.code(201);
+      return { letterId: l.id, status: l.status };
     }),
-  }));
-  // 프로젝트 공개 설정 (토글): 링크 공개 on/off, 기분 공개, 기록별 숨김. 링크는 껐다 켜도 같다
-  api("PUT", "/me/projects/:tagId/share", (req) => {
-    const tag = db
-      .prepare("SELECT id FROM tags WHERE id=? AND ownerId=?")
-      .get(req.params.tagId, req.user.id);
-    if (!tag) fail(404, "NOT_FOUND", "프로젝트를 찾을 수 없어요.");
-    const patch = {};
-    for (const key of ["on", "showMoods"])
-      if (req.body?.[key] !== undefined) {
-        if (typeof req.body[key] !== "boolean")
-          fail(422, "INVALID_INPUT", "공개 설정을 확인해주세요.");
-        patch[key] = req.body[key];
-      }
-    if (req.body?.hiddenIds !== undefined)
-      patch.hiddenIds = ids(req.body.hiddenIds, "숨길 기록", 1000);
-    const existing = shareOf(req.user.id, tag.id);
-    const s = existing
-      ? store.save(existing, patch)
-      : store.insert("project_share", req.user, {
-          tagId: tag.id,
-          token: randomToken(),
-          on: false,
-          showMoods: false,
-          hiddenIds: [],
-          ...patch,
-        });
-    return {
-      share: {
-        token: s.token,
-        on: s.on,
-        showMoods: s.showMoods,
-        hiddenIds: s.hiddenIds,
-      },
-    };
-  });
-  function publicProject(token) {
-    const share =
-      typeof token === "string" &&
-      projectShare((s) => s.token === token && s.on);
-    const owner =
-      share &&
-      d.activeUser(share.ownerId) &&
-      db.prepare("SELECT nickname FROM users WHERE id=?").get(share.ownerId);
-    const found =
-      owner &&
-      projectsOf(
-        share.ownerId,
-        (u) => `/api/assets/${u}?project=${encodeURIComponent(token)}`,
-      ).find((p) => p.tag.id === share.tagId);
-    const project = found && publicVersion(found, share);
-    if (!project?.count)
-      fail(404, "NOT_FOUND", "공개가 끝났거나 사용할 수 없는 링크예요.");
-    return {
-      owner: { nickname: owner.nickname },
-      project: {
-        ...project,
-        tag: { name: project.tag.name },
-        items: project.items.map(({ id, ...i }) => i),
-      },
-    };
-  }
-  api("GET", "/p/:token", (req) => publicProject(req.params.token), true);
+  );
   api("POST", "/tags", (req, reply) => {
     const name = string(req.body.name, "태그", 40, 1)
       .replace(/^#/, "")
@@ -609,7 +522,7 @@ export async function createApp(options = {}) {
     if (!name) fail(422, "INVALID_TAG", "태그 이름을 입력해주세요.");
     const normalized = name.toLocaleLowerCase("ko").replace(/\s+/g, " ");
     db.prepare(
-      "INSERT INTO tags VALUES(?,?,?,?) ON CONFLICT(ownerId,normalizedName) DO NOTHING",
+      "INSERT INTO tags(id,ownerId,name,normalizedName) VALUES(?,?,?,?) ON CONFLICT(ownerId,normalizedName) DO NOTHING",
     ).run(id(), req.user.id, name, normalized);
     reply.code(201);
     return {
@@ -620,6 +533,43 @@ export async function createApp(options = {}) {
         .get(req.user.id, normalized),
     };
   });
+  api("PATCH", "/tags/:id", (req) => {
+    const tag = ownTag(req);
+    const name = string(req.body.name, "프로젝트 이름", 40, 1)
+      .replace(/^#/, "")
+      .normalize("NFKC");
+    if (!name) fail(422, "INVALID_TAG", "프로젝트 이름을 입력해주세요.");
+    const normalized = name.toLocaleLowerCase("ko").replace(/\s+/g, " ");
+    if (
+      db
+        .prepare(
+          "SELECT 1 FROM tags WHERE ownerId=? AND normalizedName=? AND id<>?",
+        )
+        .get(req.user.id, normalized, tag.id)
+    )
+      fail(409, "DUPLICATE_TAG", "같은 이름의 프로젝트가 이미 있어요.");
+    db.prepare("UPDATE tags SET name=?,normalizedName=? WHERE id=?").run(
+      name,
+      normalized,
+      tag.id,
+    );
+    return { tag: { id: tag.id, name } };
+  });
+  // 태그만 지운다: 기록·결과물은 그대로 두고 태그만 뗀다
+  api("DELETE", "/tags/:id", (req, reply) =>
+    store.transaction(() => {
+      const tag = ownTag(req);
+      for (const s of [...store.list("record"), ...store.list("artifact")])
+        if (s.ownerId === req.user.id && s.tagIds?.includes(tag.id))
+          store.save(
+            s,
+            { tagIds: s.tagIds.filter((t) => t !== tag.id) },
+            { bump: false },
+          );
+      db.prepare("DELETE FROM tags WHERE id=?").run(tag.id);
+      reply.code(204);
+    }),
+  );
   api("POST", "/uploads", (req, reply) => {
     const b = req.body;
     integer(b.sizeBytes, "파일 크기", 1, maxUpload);
@@ -1002,10 +952,6 @@ export async function createApp(options = {}) {
               d.activeUser(p.ownerId) &&
               !d.blocked(p.ownerId, req.user.id),
           );
-      if (!allowed && req.query.project)
-        allowed = publicProject(req.query.project).project.items.some(
-          (i) => i.photoId === upload.id,
-        );
       if (!allowed && req.user)
         allowed = [...store.list("record"), ...store.list("artifact")].some(
           (s) => s.uploadIds.includes(upload.id) && d.readable(s, req.user),

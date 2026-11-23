@@ -3676,3 +3676,51 @@ strong {
     bottom: 72px;
   }
 }
+/* 프로젝트 정리 (projects) */
+.sheet-split {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.sheet-split button {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 20px 8px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: none;
+  color: var(--primary);
+  font-size: 15px;
+  cursor: pointer;
+}
+.project-name-form {
+  display: grid;
+  gap: 12px;
+}
+.project-name-form h2 {
+  margin: 0;
+}
+.project-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 32px;
+}
+.project-foot .account-close {
+  margin: 0;
+}
+.project-ended {
+  color: var(--muted);
+  font-size: 14px;
+}
+.letter-wait {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  min-height: 60vh;
+  text-align: center;
+}
+.letter-wait img {
+  width: 160px;
+}

@@ -19,7 +19,6 @@ const kinds = [
   ["", "전체"],
   ["record", "과정 기록"],
   ["artifact", "결과물"],
-  ["reflection", "회고"],
 ];
 function Tile({ s }: { s: Source }) {
   const photo = s.assets?.find((a) => a.mimeType.startsWith("image/"));
@@ -62,12 +61,29 @@ export function Archive() {
       </Header>
       {adding && (
         <Sheet onClose={() => setAdding(false)}>
-          <button className="sheet-action" onClick={() => go("/records/new")}>
-            사진 기록 남기기
-          </button>
-          <button className="sheet-action" onClick={() => go("/artifacts/new")}>
-            결과물 추가하기
-          </button>
+          <div className="sheet-split">
+            <button onClick={() => go("/records/new")}>
+              <Icon name="image" size={32} />
+              사진 기록 남기기
+            </button>
+            <button onClick={() => go("/artifacts/new")}>
+              <svg
+                width="32"
+                height="32"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.7"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z" />
+                <path d="M14 3v5h5M9 13h6M9 17h6" />
+              </svg>
+              결과물 추가하기
+            </button>
+          </div>
         </Sheet>
       )}
       <main className="page-content">

@@ -1,6 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "./api";
-import { UserSearch } from "./community";
 import {
   Button,
   ErrorBox,
@@ -25,7 +24,10 @@ const MOOD_COLOR: Record<string, string> = {
 const colorOf = (m: string) => MOOD_COLOR[m] ?? "#c9d3e6";
 // 마음 분포 도넛 (색에만 기대지 않게 범례에 글자와 횟수를 같이 적는다)
 function MoodDonut({ moods }: { moods: Record<string, number> }) {
-  const list = MOODS.filter((m) => moods[m]);
+  const list = [
+    ...MOODS.filter((m) => moods[m]),
+    ...Object.keys(moods).filter((m) => !MOODS.includes(m)),
+  ];
   const total = list.reduce((n, m) => n + moods[m], 0);
   let at = 0;
   const stops = list.map((m) => {
@@ -85,13 +87,54 @@ function WeekChart({ items }: { items: any[] }) {
 const period = (from: string, to: string) =>
   `${dateLabel(from)}${to !== from ? ` ~ ${dateLabel(to)}` : ""}`;
 const cover = (p: any) => p.items.find((i: any) => i.photo)?.photo;
-// 내 기록 > 프로젝트: 표지 카드 2열
+// 내 기록 > 프로젝트: 표지 카드 2열. 프로젝트(태그)는 여기서만 만든다
 export function Projects() {
-  const { data, error } = useLoad<any>("/me/projects");
+  const { data, error, reload } = useLoad<any>("/me/projects");
+  const [adding, setAdding] = useState(false),
+    [name, setName] = useState(""),
+    [busy, setBusy] = useState(false),
+    [failure, setFailure] = useState("");
+  async function create() {
+    setBusy(true);
+    setFailure("");
+    try {
+      await api("/tags", "POST", { name });
+      setAdding(false);
+      setName("");
+      reload();
+    } catch (e) {
+      setFailure((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
   if (error) return <ErrorBox message={error} />;
   if (!data) return <Loading />;
   return (
     <div className="project-grid">
+      {adding && (
+        <Sheet onClose={() => setAdding(false)}>
+          <form
+            className="project-name-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              create();
+            }}
+          >
+            <h2>새 프로젝트</h2>
+            <input
+              aria-label="프로젝트 이름"
+              value={name}
+              maxLength={40}
+              autoFocus
+              onChange={(e) => setName(e.target.value)}
+              placeholder="프로젝트 이름"
+            />
+            <ErrorBox message={failure} />
+            <Button disabled={busy || !name.trim()}>만들기</Button>
+          </form>
+        </Sheet>
+      )}
       {data.projects.map((p: any) => (
         <button
           key={p.tag.id}
@@ -99,37 +142,29 @@ export function Projects() {
           onClick={() => go(`/projects/${p.tag.id}`)}
           style={cover(p) ? { backgroundImage: `url(${cover(p)})` } : {}}
         >
-          {p.share?.on && <em>공개 중</em>}
+          {p.ended && <em>종료됨</em>}
           <span>
-            <strong>#{p.tag.name}</strong>
+            <strong>{p.tag.name}</strong>
             <small>
-              {p.count}개 · {period(p.from, p.to)}
+              {p.count
+                ? `${p.count}개 · ${period(p.from, p.to)}`
+                : "아직 기록이 없어요"}
             </small>
           </span>
         </button>
       ))}
-      <button className="project-cover new" onClick={() => go("/records/new")}>
+      <button className="project-cover new" onClick={() => setAdding(true)}>
         <Icon name="plus" />
-        <small>
-          같은 프로젝트 기록끼리
-          <br />
-          모아서 확인해요
-        </small>
+        <small>새 프로젝트</small>
       </button>
     </div>
   );
 }
-// 프로젝트 한 장: 내 화면과 공개 페이지가 같은 모양을 쓴다
-function ProjectView({
-  p,
-  by,
-  onAdd,
-}: {
-  p: any;
-  by?: string;
-  onAdd?: () => void;
-}) {
-  const days = Math.round((Date.parse(p.to) - Date.parse(p.from)) / 864e5) + 1;
+// 프로젝트 한 장
+function ProjectView({ p, onAdd }: { p: any; onAdd?: () => void }) {
+  const days = p.count
+    ? Math.round((Date.parse(p.to) - Date.parse(p.from)) / 864e5) + 1
+    : 0;
   const photos = p.items.filter((i: any) => i.photo).length;
   return (
     <>
@@ -137,9 +172,9 @@ function ProjectView({
         className="project-hero"
         style={cover(p) ? { backgroundImage: `url(${cover(p)})` } : {}}
       >
-        <span>PROJECT{by ? ` · by ${by}` : ""}</span>
-        <h1>#{p.tag.name}</h1>
-        <p>{period(p.from, p.to)}</p>
+        <span>PROJECT{p.ended ? " · 종료됨" : ""}</span>
+        <h1>{p.tag.name}</h1>
+        <p>{p.count ? period(p.from, p.to) : "아직 기록이 없어요"}</p>
       </section>
       <div className="project-stats">
         <div>
@@ -167,60 +202,33 @@ function ProjectView({
             <small>추가</small>
           </button>
         )}
-        {p.items.map((i: any, n: number) => {
-          const inner = (
-            <>
-              {i.photo ? (
-                <img src={i.photo} alt={i.title} />
-              ) : (
-                <span className="file">
-                  <Icon name="link" />
-                  {i.title}
-                </span>
-              )}
-              {i.mood && (
-                <i
-                  className="dot"
-                  style={{ background: colorOf(i.mood) }}
-                  title={i.mood}
-                />
-              )}
-              <small>{dateLabel(i.date)}</small>
-            </>
-          );
-          return i.id ? (
-            <button
-              key={i.id}
-              aria-label={`${i.title} 열기`}
-              onClick={() =>
-                go(
-                  `/${i.kind === "artifact" ? "artifacts" : "records"}/${i.id}`,
-                )
-              }
-            >
-              {inner}
-            </button>
-          ) : (
-            <div key={n}>{inner}</div>
-          );
-        })}
+        {p.items.map((i: any) => (
+          <button
+            key={i.id}
+            aria-label={`${i.title} 열기`}
+            onClick={() =>
+              go(`/${i.kind === "artifact" ? "artifacts" : "records"}/${i.id}`)
+            }
+          >
+            {i.photo ? (
+              <img src={i.photo} alt={i.title} />
+            ) : (
+              <span className="file">
+                <Icon name="link" />
+                {i.title}
+              </span>
+            )}
+            {i.mood && (
+              <i
+                className="dot"
+                style={{ background: colorOf(i.mood) }}
+                title={i.mood}
+              />
+            )}
+            <small>{dateLabel(i.date)}</small>
+          </button>
+        ))}
       </div>
-      {by && (
-        <ol className="project-timeline">
-          {p.items.map((i: any, n: number) => (
-            <li key={n}>
-              <small>{dateLabel(i.date)}</small>
-              <span>{i.title}</span>
-              {i.mood && (
-                <em>
-                  <i style={{ background: colorOf(i.mood) }} />
-                  {i.mood}
-                </em>
-              )}
-            </li>
-          ))}
-        </ol>
-      )}
       {p.count > 1 && (
         <section className="project-card static">
           <h2>주별 기록</h2>
@@ -240,117 +248,62 @@ function ProjectView({
     </>
   );
 }
-// 서버의 publicVersion과 같은 규칙: 숨긴 기록 빼기, 기분 공개를 끄면 기분 지우기
-function publicVersion(p: any, share: any) {
-  const items = p.items
-    .filter((i: any) => !share.hiddenIds.includes(i.id))
-    .map((i: any) => ({
-      ...i,
-      id: undefined,
-      mood: share.showMoods ? i.mood : "",
-    }));
-  const dates = items.map((i: any) => i.date).sort();
-  const moods: Record<string, number> = {};
-  for (const i of items) if (i.mood) moods[i.mood] = (moods[i.mood] ?? 0) + 1;
-  return {
-    ...p,
-    items,
-    count: items.length,
-    from: dates[0],
-    to: dates.at(-1),
-    moods,
-  };
-}
-// 함께하는 친구: 이 태그로 남긴 기록에 자동으로 초대할 친구 (빼도 이미 보낸 초대는 남는다)
-function ProjectFriends({ tagId }: { tagId: string }) {
-  const { data, error, reload } = useLoad<{ friends: any[] }>(
-    `/me/projects/${tagId}/friends`,
-  );
-  const [failure, setFailure] = useState("");
-  const friends = data?.friends ?? [];
-  async function save(userIds: string[]) {
-    setFailure("");
-    await api(`/me/projects/${tagId}/friends`, "PUT", { userIds });
-    reload();
-  }
+// 종료 직후: 편지가 다 쓰일 때까지 기다렸다가 편지로 간다 (실패해도 편지 화면에서 다시 시도할 수 있다)
+function LetterWait({ letterId }: { letterId: string }) {
+  useEffect(() => {
+    const timer = setInterval(async () => {
+      try {
+        const { letter } = await api(`/letters/${letterId}`);
+        if (!["queued", "running"].includes(letter.status))
+          go(`/letters/${letterId}`);
+      } catch {
+        // 잠깐 끊겨도 다음 확인에서 이어간다
+      }
+    }, 2000);
+    return () => clearInterval(timer);
+  }, [letterId]);
   return (
-    <section className="project-card static project-friends">
-      <h2>함께하는 친구</h2>
-      <p className="helper">
-        이 프로젝트 태그로 남긴 기록은 여기 친구들에게 자동으로 공개돼요. 친구가
-        수락하면 볼 수 있어요.
-      </p>
-      <ErrorBox message={error || failure} />
-      {!!friends.length && (
-        <div className="chips wrap">
-          {friends.map((f) => (
-            <span key={f.id} className="chip">
-              {f.nickname}
-              <button
-                aria-label={`${f.nickname} 빼기`}
-                onClick={() =>
-                  save(
-                    friends.filter((x) => x.id !== f.id).map((x) => x.id),
-                  ).catch((e) => setFailure(e.message))
-                }
-              >
-                <Icon name="close" size={14} />
-              </button>
-            </span>
-          ))}
-        </div>
-      )}
-      <UserSearch
-        label="친구 찾기"
-        action="추가"
-        exclude={friends.map((f) => f.id)}
-        onSelect={(u) => save([...friends.map((f) => f.id), u.id])}
-      />
-    </section>
+    <main className="page-content letter-wait" role="status">
+      <img src="/design/kkuro-pose-d.svg" alt="" />
+      <h2>성장 편지를 쓰고 있어</h2>
+      <p>프로젝트에서 남긴 기록을 읽고 있어. 잠깐만 기다려줘.</p>
+    </main>
   );
 }
-const OFF = {
-  token: "",
-  on: false,
-  showMoods: false,
-  hiddenIds: [] as string[],
-};
-export function ProjectPage({
-  tagId,
-  nickname,
-}: {
-  tagId: string;
-  nickname: string;
-}) {
-  const { data, error } = useLoad<any>("/me/projects");
+export function ProjectPage({ tagId }: { tagId: string }) {
+  const { data, error, reload } = useLoad<any>("/me/projects");
   const p = data?.projects.find((x: any) => x.tag.id === tagId);
-  // 토글은 바로 바뀌어 보이고, 서버 응답으로 맞춘다
-  const [local, setLocal] = useState<any>(null);
-  const share = local ?? p?.share ?? OFF;
-  const [view, setView] = useState<"mine" | "public">("mine"),
-    [adding, setAdding] = useState(false),
+  const [adding, setAdding] = useState(false),
+    [renaming, setRenaming] = useState(false),
+    [name, setName] = useState(""),
     [busy, setBusy] = useState(false),
-    [copied, setCopied] = useState(false),
+    [letterId, setLetterId] = useState(""),
     [failure, setFailure] = useState("");
-  const link = share.token ? `${location.origin}/p/${share.token}` : "";
-  async function save(patch: object) {
-    const before = share;
-    setLocal({ ...share, ...patch });
+  async function run(job: () => Promise<void>) {
     setBusy(true);
     setFailure("");
     try {
-      setLocal((await api(`/me/projects/${tagId}/share`, "PUT", patch)).share);
+      await job();
     } catch (e) {
-      setLocal(before);
       setFailure((e as Error).message);
     } finally {
       setBusy(false);
     }
   }
-  const pub = p && publicVersion(p, share);
+  if (letterId) return <LetterWait letterId={letterId} />;
   return (
     <>
-      <Header title={p ? `#${p.tag.name}` : "프로젝트"} back="/library" />
+      <Header title={p ? p.tag.name : "프로젝트"} back="/library">
+        {p && (
+          <button
+            className="icon-button"
+            aria-label="이 프로젝트 꾸로 채팅"
+            onClick={() => go(`/messages?project=${tagId}`)}
+          >
+            <Icon name="chat" />
+          </button>
+        )}
+      </Header>
       {adding && (
         <Sheet onClose={() => setAdding(false)}>
           <button
@@ -367,168 +320,98 @@ export function ProjectPage({
           </button>
         </Sheet>
       )}
+      {renaming && (
+        <Sheet onClose={() => setRenaming(false)}>
+          <form
+            className="project-name-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              run(async () => {
+                await api(`/tags/${tagId}`, "PATCH", { name });
+                setRenaming(false);
+                reload();
+              });
+            }}
+          >
+            <h2>프로젝트 이름 바꾸기</h2>
+            <input
+              aria-label="프로젝트 이름"
+              value={name}
+              maxLength={40}
+              autoFocus
+              onChange={(e) => setName(e.target.value)}
+            />
+            <ErrorBox message={failure} />
+            <Button disabled={busy || !name.trim()}>저장</Button>
+          </form>
+        </Sheet>
+      )}
       <main className="page-content project-page">
-        <ErrorBox message={error} />
+        <ErrorBox message={error || (renaming ? "" : failure)} />
         {!data && !error ? (
           <Loading />
         ) : !p ? (
-          <Empty title="프로젝트를 찾지 못했어요">
-            삭제됐거나 기록이 모두 지워졌을 수 있어요.
-          </Empty>
+          <Empty title="프로젝트를 찾지 못했어요">삭제됐을 수 있어요.</Empty>
         ) : (
           <>
-            <div className="segmented" role="tablist" aria-label="보기">
-              {(
-                [
-                  ["mine", "내 화면"],
-                  ["public", share.on ? "공개 화면 · 공개 중" : "공개 화면"],
-                ] as const
-              ).map(([v, label]) => (
+            <ProjectView
+              p={p}
+              onAdd={p.ended ? undefined : () => setAdding(true)}
+            />
+            <div className="project-foot">
+              <span>
                 <button
-                  key={v}
-                  role="tab"
-                  aria-selected={view === v}
-                  className={view === v ? "active" : ""}
-                  onClick={() => setView(v)}
+                  className="text-button"
+                  onClick={() => {
+                    setName(p.tag.name);
+                    setRenaming(true);
+                  }}
                 >
-                  {label}
+                  이름 바꾸기
                 </button>
-              ))}
-            </div>
-            {view === "mine" ? (
-              <>
-                <ProjectView p={p} onAdd={() => setAdding(true)} />
-                <ProjectFriends tagId={tagId} />
-                <Button secondary onClick={() => go("/letters")}>
-                  성장 편지 받기
-                </Button>
-              </>
-            ) : (
-              <>
-                <section className="project-card static share-settings">
-                  <label className="check-label">
-                    <input
-                      type="checkbox"
-                      checked={share.on}
-                      disabled={busy}
-                      onChange={(e) => save({ on: e.target.checked })}
-                    />
-                    링크로 공개하기
-                  </label>
-                  {share.on && link && (
-                    <div className="share-url">
-                      <input
-                        aria-label="공개 링크 주소"
-                        readOnly
-                        value={link}
-                      />
-                      <Button
-                        onClick={async () => {
-                          await navigator.clipboard?.writeText(link);
-                          setCopied(true);
-                        }}
-                      >
-                        {copied ? "복사했어요" : "복사"}
-                      </Button>
-                    </div>
-                  )}
-                  <label className="check-label">
-                    <input
-                      type="checkbox"
-                      checked={share.showMoods}
-                      disabled={busy}
-                      onChange={(e) => save({ showMoods: e.target.checked })}
-                    />
-                    마음 그래프도 보이기
-                  </label>
-                  <details className="manage">
-                    <summary>
-                      공개할 기록 고르기 · {pub.count}/{p.count}개
-                    </summary>
-                    <div className="project-gallery pick">
-                      {p.items.map((i: any) => {
-                        const hidden = share.hiddenIds.includes(i.id);
-                        return (
-                          <button
-                            key={i.id}
-                            aria-pressed={!hidden}
-                            aria-label={`${i.title} ${hidden ? "숨김" : "공개"}`}
-                            className={hidden ? "hidden" : ""}
-                            disabled={busy}
-                            onClick={() =>
-                              save({
-                                hiddenIds: hidden
-                                  ? share.hiddenIds.filter(
-                                      (x: string) => x !== i.id,
-                                    )
-                                  : [...share.hiddenIds, i.id],
-                              })
-                            }
-                          >
-                            {i.photo ? (
-                              <img src={i.photo} alt="" />
-                            ) : (
-                              <span className="file">
-                                <Icon name="link" />
-                                {i.title}
-                              </span>
-                            )}
-                            <small>{hidden ? "숨김" : "공개"}</small>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </details>
-                  <p className="helper">
-                    본문, 회고 답변, 댓글, 함께한 친구, 결과물 파일은 공개되지
-                    않아요. 새로 추가한 기록은 공개 쪽에 들어가요.
-                  </p>
-                  <ErrorBox message={failure} />
+                <button
+                  className="text-button danger"
+                  disabled={busy}
+                  onClick={() =>
+                    confirm(
+                      "프로젝트를 삭제할까요? 기록은 그대로 남고 프로젝트 묶음만 사라져요.",
+                    ) &&
+                    run(async () => {
+                      await api(`/tags/${tagId}`, "DELETE");
+                      go("/library");
+                    })
+                  }
+                >
+                  삭제
+                </button>
+              </span>
+              {p.ended ? (
+                <b className="project-ended">종료됨</b>
+              ) : (
+                <section className="account-close">
+                  <button
+                    className="text-button danger"
+                    disabled={busy}
+                    onClick={() =>
+                      confirm(
+                        "정말 종료하시겠습니까? 종료 후에는 되돌릴 수 없어요.",
+                      ) &&
+                      run(async () =>
+                        setLetterId(
+                          (await api(`/me/projects/${tagId}/end`, "POST", {}))
+                            .letterId,
+                        ),
+                      )
+                    }
+                  >
+                    프로젝트 종료
+                  </button>
                 </section>
-                <p className="preview-label">
-                  {share.on
-                    ? "방문자에게 이렇게 보여요"
-                    : "공개하면 이렇게 보여요"}
-                </p>
-                {pub.count ? (
-                  <div className="public-preview">
-                    <ProjectView p={pub} by={nickname} />
-                  </div>
-                ) : (
-                  <Empty title="공개할 기록이 없어요">
-                    위에서 공개할 기록을 하나 이상 골라주세요.
-                  </Empty>
-                )}
-              </>
-            )}
+              )}
+            </div>
           </>
         )}
       </main>
     </>
-  );
-}
-// 로그인 없이 보는 공개 프로젝트 페이지
-export function PublicProject({ token }: { token: string }) {
-  const { data, error } = useLoad<any>(`/p/${encodeURIComponent(token)}`);
-  return (
-    <main className="public-project">
-      <header>
-        <a className="wordmark" href="/">
-          꾸로<span>KKURO</span>
-        </a>
-      </header>
-      <ErrorBox message={error} />
-      {!data && !error ? (
-        <Loading />
-      ) : (
-        data && <ProjectView p={data.project} by={data.owner.nickname} />
-      )}
-      <footer>
-        <p>작은 기록이 모여, 나를 보여주는 이야기가 되도록.</p>
-        <Button secondary onClick={() => go("/")}>
-          나도 꾸로로 기록하기
-        </Button>
-      </footer>
-    </main>
   );
 }

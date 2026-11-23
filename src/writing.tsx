@@ -68,7 +68,9 @@ export function Letters() {
               onClick={() => go(`/letters/${l.id}`)}
             >
               <span>FROM KKURO</span>
-              <strong>{Number(l.to.slice(5, 7))}월의 편지</strong>
+              <strong>
+                {l.title ?? `${Number(l.to.slice(5, 7))}월의 편지`}
+              </strong>
               <small>
                 {
                   (
@@ -146,6 +148,7 @@ export function LetterPage({
                     from: l.from,
                     to: l.to,
                     sessionId: l.sessionId,
+                    tagId: l.tagId,
                     mode: l.mode,
                   });
                   reload();

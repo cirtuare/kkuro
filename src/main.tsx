@@ -43,7 +43,7 @@ import {
 } from "./settings";
 import { Letters, LetterPage, EvidencePage } from "./writing";
 import { Archive } from "./library";
-import { ProjectPage, PublicProject } from "./projects";
+import { ProjectPage } from "./projects";
 import "./style.css";
 
 function Login({ onLogin }: { onLogin: (u: User | null) => void }) {
@@ -1501,8 +1501,6 @@ function App() {
       });
   }, []);
   const [pathname, query = ""] = path.split("?");
-  if (pathname.startsWith("/p/"))
-    return <PublicProject token={pathname.split("/")[2]} />;
   if (authError)
     return (
       <main className="page-content">
@@ -1545,13 +1543,7 @@ function App() {
     );
   else if (pathname === "/library") screen = <Archive />;
   else if (pathname.startsWith("/projects/"))
-    screen = (
-      <ProjectPage
-        key={pathname}
-        tagId={pathname.split("/")[2]}
-        nickname={user.nickname}
-      />
-    );
+    screen = <ProjectPage key={pathname} tagId={pathname.split("/")[2]} />;
   else if (pathname === "/messages")
     screen = (
       <Messages
