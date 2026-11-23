@@ -3520,3 +3520,27 @@ strong {
 .mood-chips button:disabled {
   opacity: 0.5;
 }
+
+/* 프로젝트 친구 */
+.project-friends {
+  display: grid;
+  gap: 12px;
+}
+.project-friends h2,
+.project-friends .helper {
+  margin: 0;
+}
+.project-friends .chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding-right: 6px;
+}
+.project-friends .chip button {
+  display: grid;
+  place-items: center;
+  padding: 2px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+}
