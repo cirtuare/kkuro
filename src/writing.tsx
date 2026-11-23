@@ -15,6 +15,7 @@ import {
 
 export function Letters() {
   const { data, error, more } = usePaged("/letters?hidden=false");
+  const day = useLoad<any>("/me/preferences").data?.preferences.letterDay;
   const [failure, setFailure] = useState(""),
     [busy, setBusy] = useState(false);
   // 기간·방식을 묻지 않는다: 지금까지의 기록으로 AI 편지를, 안 되면 모아보기 편지를 만든다
@@ -46,12 +47,18 @@ export function Letters() {
         <Button disabled={busy} onClick={create}>
           {busy ? "편지를 쓰는 중이에요" : "편지 받기"}
         </Button>
+        {day !== undefined && (
+          <p className="helper">
+            매월 {day ? `${day}일` : "말일"}에 그동안의 기록을 모아 편지를
+            보내줄게.
+          </p>
+        )}
         <ErrorBox message={error || failure} />
         {!data ? (
           <Loading />
         ) : !data.items.length ? (
           <Empty title="편지가 도착할 자리를 비워뒀어">
-            회고를 마치면 네가 남긴 말이 편지로 모여요.
+            기록과 회고가 쌓이면 정한 날에 편지 한 통으로 모여요.
           </Empty>
         ) : (
           data.items.map((l) => (
@@ -61,11 +68,7 @@ export function Letters() {
               onClick={() => go(`/letters/${l.id}`)}
             >
               <span>FROM KKURO</span>
-              <strong>
-                {l.from === "1970-01-01"
-                  ? "함께 돌아본 활동"
-                  : `${l.from} — ${l.to}`}
-              </strong>
+              <strong>{Number(l.to.slice(5, 7))}월의 편지</strong>
               <small>
                 {
                   (
@@ -75,7 +78,7 @@ export function Letters() {
                       ready:
                         l.generation === "ai"
                           ? "꾸로의 성장 편지"
-                          : "내가 남긴 말 모아보기",
+                          : "나의 기록 모아보기",
                       failed: "편지를 다시 만들어주세요",
                     } as any
                   )[l.status]

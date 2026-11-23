@@ -22,6 +22,7 @@ const defaults = {
   pausedUntil: null,
   dmNotificationEnabled: true,
   aiConsent: false,
+  letterDay: 0, // 1–28, 0 = 말일
 };
 const clock = (value) => {
   if (typeof value !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(value))
@@ -392,18 +393,47 @@ export function activity({
     schedule();
     return l;
   }
-  function completed(user, session) {
-    if (session.status !== "completed") return;
-    letter(
+  // 매월 정한 날(letterDay, 0 = 말일)이 지나면 지난 편지 다음 날부터 그날까지의 기록을 편지 하나로 묶는다
+  // ponytail: 크론 없이 GET /letters(홈에서도 부름)에서 게으르게 확인한다 — 로컬·Worker 공통. 기록이 없는 달은 열 때마다 다시 훑는다
+  function monthly(user, at = Date.now()) {
+    const p = preferences(user),
+      today = localParts(p, at).day,
+      [y, m] = today.split("-").map(Number);
+    const dueIn = (y, m) =>
+      new Date(
+        Date.UTC(
+          y,
+          m - 1,
+          p.letterDay || new Date(Date.UTC(y, m, 0)).getUTCDate(),
+        ),
+      )
+        .toISOString()
+        .slice(0, 10);
+    let due = dueIn(y, m);
+    if (due > today) due = dueIn(y, m - 1);
+    const period = due.slice(0, 7),
+      mine = store
+        .list("letter")
+        .filter((l) => l.ownerId === user.id && l.automatic);
+    if (mine.some((l) => l.period === period)) return null;
+    const last = mine
+      .map((l) => l.to)
+      .sort()
+      .at(-1);
+    const from = last
+      ? new Date(Date.parse(last) + 86400000).toISOString().slice(0, 10)
+      : "1970-01-01";
+    if (from > due) return null;
+    const l = letter(
       user,
       {
-        sessionId: session.id,
-        from: "1970-01-01",
-        to: now().slice(0, 10),
-        mode: "summary",
+        from,
+        to: due,
+        mode: p.aiConsent && ai.enabled ? "ai" : "summary",
       },
       true,
     );
+    return l && store.save(l, { automatic: true, period }, { bump: false });
   }
   function validateFresh(sources, user) {
     if (!d.activeUser(user.id))
@@ -553,6 +583,8 @@ export function activity({
       ])
         if (req.body[key] !== undefined)
           patch[key] = choice(req.body[key], [true, false], key);
+      if (req.body.letterDay !== undefined)
+        patch.letterDay = integer(req.body.letterDay, "편지 받는 날", 0, 28);
       if (req.body.weekday !== undefined)
         patch.weekday = integer(req.body.weekday, "요일", 0, 6);
       if (req.body.localTime !== undefined)
@@ -668,8 +700,9 @@ export function activity({
       reply.code(202);
       return { letterId: l.id, status: l.status };
     });
-    api("GET", "/letters", (req) =>
-      page(
+    api("GET", "/letters", (req) => {
+      monthly(req.user);
+      return page(
         store
           .list("letter")
           .filter(
@@ -679,8 +712,8 @@ export function activity({
           )
           .map(({ blocks, evidenceIds, ...l }) => l),
         req.query,
-      ),
-    );
+      );
+    });
     // 편지 문단의 근거가 회고 답변이면 그때의 질문을 함께 돌려준다
     const questionOf = (key) => {
       const s = store.get(store.get(key)?.sourceId);
@@ -777,7 +810,7 @@ export function activity({
     recordPrompt,
     notify,
     letter,
-    completed,
+    monthly,
     sourcePayload,
     tick,
     run,

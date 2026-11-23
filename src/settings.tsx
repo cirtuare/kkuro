@@ -80,6 +80,23 @@ export function Preferences() {
               켜면 고른 기록의 글과 활동일, 꾸로와 나눈 대화 글이 외부 AI
               서비스로 가요(사진·파일은 제외). 끄면 직접 쓰는 기능만 써요.
             </p>
+            <label>
+              성장 편지 받는 날
+              <select
+                value={form.letterDay ?? 0}
+                onChange={(e) => field("letterDay", Number(e.target.value))}
+              >
+                {Array.from({ length: 28 }, (_, i) => (
+                  <option key={i + 1} value={i + 1}>
+                    매월 {i + 1}일
+                  </option>
+                ))}
+                <option value={0}>매월 말일</option>
+              </select>
+            </label>
+            <p className="helper">
+              정한 날에 그동안의 기록과 회고를 모아 편지 한 통으로 보내드려요.
+            </p>
             <Button type="submit" disabled={busy}>
               {saved ? "저장했어요" : "알림 설정 저장"}
             </Button>
