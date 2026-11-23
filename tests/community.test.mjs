@@ -446,7 +446,10 @@ test("signup without nickname gets a random nickname and @id; users are found on
     [anon.id],
   );
   assert.equal((await find(anon.handle.slice(0, 4))).length, 0);
-  assert.equal((await find(anon.nickname)).length, 0);
+  assert.deepEqual(
+    (await find(anon.nickname)).map((u) => u.id),
+    [anon.id],
+  );
   assert.equal((await find(alice.handle)).length, 0, "cannot find yourself");
 });
 

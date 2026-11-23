@@ -61,13 +61,13 @@ export function UserSearch({
         }}
       >
         <label className="search-field">
-          <span className="sr-only">{label}</span>
+          <span className="sr-only">{label} (이름이나 @아이디)</span>
           <Icon name="search" size={18} />
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             maxLength={100}
-            placeholder="@아이디로 찾기"
+            placeholder="이름이나 @아이디로 찾기"
           />
         </label>
         <Button type="submit" secondary disabled={!query.trim()}>
@@ -75,7 +75,8 @@ export function UserSearch({
         </Button>
       </form>
       <p className="helper">
-        친구의 @아이디를 입력해요. 아이디는 친구의 마이페이지에서 볼 수 있어요.
+        친구 이름이나 @아이디로 찾아요. 아이디는 친구의 마이페이지에서 볼 수
+        있어요.
       </p>
       <ErrorBox message={error} />
       {!search && !!recentPeople.length && (
@@ -151,7 +152,7 @@ function UserResults({
         <Loading />
       ) : !data?.items.length ? (
         <p className="helper">
-          이 아이디의 사용자를 찾지 못했어요. 아이디를 정확히 입력해주세요.
+          찾는 친구가 없어요. 이름은 두 글자 이상, 아이디는 정확히 입력해주세요.
         </p>
       ) : (
         data.items.map((u) => (

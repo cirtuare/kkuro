@@ -100,7 +100,7 @@ test("two people accept a shared record, comment, react, exchange DM, report and
     ),
   ).toBe(true);
   await bob.goto("/inbox");
-  await bob.getByPlaceholder("@아이디로 찾기").fill(aliceHandle);
+  await bob.getByPlaceholder("이름이나 @아이디로 찾기").fill(aliceHandle);
   await bob.getByRole("button", { name: "검색", exact: true }).click();
   await bob.getByRole("button", { name: /browser-alice.*선택/ }).click();
   await bob.getByLabel("메시지", { exact: true }).fill("우리 기록을 같이 보자");
