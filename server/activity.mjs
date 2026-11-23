@@ -284,7 +284,7 @@ export function activity({
     });
     schedule();
   }
-  function sourcesFor(user, from, to, sessionId) {
+  function sourcesFor(user, from, to, sessionId, tagId) {
     const session = sessionId
       ? d.own(sessionId, user, "reflection_session")
       : null;
@@ -300,6 +300,7 @@ export function activity({
           (!session ||
             s.sessionId === session.id ||
             s.id === session.recordId) &&
+          (!tagId || s.tagIds?.includes(tagId)) &&
           (s.activityDate ?? s.createdAt.slice(0, 10)) >= from &&
           (s.activityDate ?? s.createdAt.slice(0, 10)) <= to,
       )
@@ -335,11 +336,13 @@ export function activity({
     const sessionId = body.sessionId
       ? d.own(body.sessionId, user, "reflection_session").id
       : null;
+    const tagId = body.tagId ?? null;
     const old = store
       .list("letter")
       .find(
         (l) =>
           l.ownerId === user.id &&
+          (l.tagId ?? null) === tagId &&
           (sessionId
             ? l.sessionId === sessionId
             : !l.sessionId &&
@@ -348,7 +351,7 @@ export function activity({
               ["queued", "running", "failed"].includes(l.status)),
       );
     if (old && old.status !== "failed") return old;
-    const evidenceIds = sourcesFor(user, from, to, sessionId);
+    const evidenceIds = sourcesFor(user, from, to, sessionId, tagId);
     if (!evidenceIds.length) {
       if (automatic) return null;
       fail(422, "NO_EVIDENCE", "이 기간에 남긴 기록이나 회고가 필요해요.");
@@ -375,6 +378,7 @@ export function activity({
           from,
           to,
           sessionId,
+          tagId,
           evidenceIds,
           mode,
           status: "queued",
@@ -414,7 +418,7 @@ export function activity({
     const period = due.slice(0, 7),
       mine = store
         .list("letter")
-        .filter((l) => l.ownerId === user.id && l.automatic);
+        .filter((l) => l.ownerId === user.id && l.automatic && !l.tagId);
     if (mine.some((l) => l.period === period)) return null;
     const last = mine
       .map((l) => l.to)
@@ -434,6 +438,38 @@ export function activity({
       true,
     );
     return l && store.save(l, { automatic: true, period }, { bump: false });
+  }
+  // 프로젝트 종료 편지: 그 태그가 달린 내 기록·결과물만 근거로 쓴다. 기록이 없으면 422
+  function projectLetter(user, tag) {
+    const dates = [...store.list("record"), ...store.list("artifact")]
+      .filter(
+        (s) =>
+          s.ownerId === user.id && !s.deletedAt && s.tagIds?.includes(tag.id),
+      )
+      .map((s) => s.activityDate)
+      .sort();
+    if (!dates.length)
+      fail(
+        422,
+        "NO_EVIDENCE",
+        "이 프로젝트에 남긴 기록이 없어서 성장 편지를 쓸 수 없어요. 기록을 남긴 뒤 종료해주세요.",
+      );
+    const p = preferences(user);
+    const l = letter(user, {
+      from: dates[0],
+      to: dates.at(-1),
+      tagId: tag.id,
+      mode: p.aiConsent && ai.enabled ? "ai" : "summary",
+    });
+    return store.save(
+      l,
+      {
+        automatic: true,
+        period: `project:${tag.id}`,
+        title: `${tag.name} 프로젝트 성장 편지`,
+      },
+      { bump: false },
+    );
   }
   function validateFresh(sources, user) {
     if (!d.activeUser(user.id))
@@ -733,11 +769,12 @@ export function activity({
               (r) =>
                 r.ownerId === user.id &&
                 !r.deletedAt &&
-                r.mood &&
+                (!l.tagId || r.tagIds?.includes(l.tagId)) &&
                 r.activityDate >= l.from &&
                 r.activityDate <= l.to,
             )
-            .reduce((m, r) => ({ ...m, [r.mood]: (m[r.mood] ?? 0) + 1 }), {}),
+            .flatMap((r) => r.moods ?? (r.mood ? [r.mood] : []))
+            .reduce((m, x) => ({ ...m, [x]: (m[x] ?? 0) + 1 }), {}),
           blocks: (l.blocks ?? []).map((b) => {
             const sourceStatus = b.evidenceIds.some(
               (key) => rendered.evidenceStatus[key] === "unavailable",
@@ -811,6 +848,7 @@ export function activity({
     notify,
     letter,
     monthly,
+    projectLetter,
     sourcePayload,
     tick,
     run,

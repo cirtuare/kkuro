@@ -50,12 +50,9 @@ export async function createLocalApp(options = {}) {
           });
           copyFileSync(photo, join(dataDir, "uploads", u.id));
           const tag = { id: id(), name: "물길프로젝트" };
-          db.prepare("INSERT INTO tags VALUES(?,?,?,?)").run(
-            tag.id,
-            user.id,
-            tag.name,
-            tag.name,
-          );
+          db.prepare(
+            "INSERT INTO tags(id,ownerId,name,normalizedName) VALUES(?,?,?,?)",
+          ).run(tag.id, user.id, tag.name, tag.name);
           d.withEvidence(
             store.insert("record", user, {
               caption:

@@ -9,11 +9,19 @@ export function initializeSchema(db) {
     CREATE TABLE IF NOT EXISTS sessions(hash TEXT PRIMARY KEY,userId TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,expiresAt INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS documents(id TEXT PRIMARY KEY,kind TEXT NOT NULL,ownerId TEXT NOT NULL REFERENCES users(id),version INTEGER NOT NULL DEFAULT 1,createdAt TEXT NOT NULL,updatedAt TEXT NOT NULL,deletedAt TEXT,body TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS documents_owner_kind ON documents(ownerId,kind,createdAt);
-    CREATE TABLE IF NOT EXISTS tags(id TEXT PRIMARY KEY,ownerId TEXT NOT NULL REFERENCES users(id),name TEXT NOT NULL,normalizedName TEXT NOT NULL,UNIQUE(ownerId,normalizedName));
+    CREATE TABLE IF NOT EXISTS tags(id TEXT PRIMARY KEY,ownerId TEXT NOT NULL REFERENCES users(id),name TEXT NOT NULL,normalizedName TEXT NOT NULL,endedAt TEXT,UNIQUE(ownerId,normalizedName));
     CREATE TABLE IF NOT EXISTS message_keys(scope TEXT NOT NULL,key TEXT NOT NULL,payload TEXT NOT NULL,response TEXT NOT NULL,PRIMARY KEY(scope,key));
     CREATE TABLE IF NOT EXISTS ai_usage(userId TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,day TEXT NOT NULL,attempts INTEGER NOT NULL,PRIMARY KEY(userId,day));
     CREATE TABLE IF NOT EXISTS ai_reservations(userId TEXT PRIMARY KEY REFERENCES users(id),token TEXT NOT NULL,expiresAt INTEGER NOT NULL);
   `);
+  // 이미 만든 DB에는 프로젝트 종료 시각 열이 없다
+  if (
+    !db
+      .prepare("PRAGMA table_info(tags)")
+      .all()
+      .some((c) => c.name === "endedAt")
+  )
+    db.exec("ALTER TABLE tags ADD COLUMN endedAt TEXT");
 }
 
 export function documentStore(db, transaction) {

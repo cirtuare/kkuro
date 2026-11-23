@@ -673,15 +673,16 @@ test("mood chip: only known moods, kept on update, and seeds the first manual qu
   ).json();
   assert.match(plain.question.text, /그날 어떤 활동/);
 });
-test("project dashboard groups my records by tag, and a share link shows only the safe parts", async (t) => {
+test("project dashboard groups my records by tag and includes empty tags", async (t) => {
   const { call, user, record } = await setup(t);
   const alice = await user("alice"),
     bob = await user("bob");
   const tag = (
-    await call("POST", "/tags", { name: "물길" }, alice.cookie)
+    await call("POST", "/tags", { name: "#물길" }, alice.cookie)
   ).json().tag;
+  assert.equal(tag.name, "물길");
   const r = await record(alice, {
-    caption: "첫 줄 제목\n본문은 공개되지 않는다",
+    caption: "첫 줄 제목\n본문은 보이지 않는다",
     activityDate: "2020-01-01",
   });
   await call(
@@ -690,64 +691,27 @@ test("project dashboard groups my records by tag, and a share link shows only th
     { tagIds: [tag.id], mood: "뿌듯해요" },
     alice.cookie,
   );
-  const hidden = await record(alice, { caption: "태그 없는 기록" });
+  await record(alice, { caption: "태그 없는 기록" });
+  const empty = (
+    await call("POST", "/tags", { name: "빈 프로젝트" }, alice.cookie)
+  ).json().tag;
   const mine = (
     await call("GET", "/me/projects", undefined, alice.cookie)
   ).json().projects;
-  assert.equal(mine.length, 1);
-  assert.equal(mine[0].tag.name, "물길");
-  assert.equal(mine[0].count, 1);
-  assert.deepEqual(mine[0].moods, { 뿌듯해요: 1 });
-  assert.equal(mine[0].items[0].title, "첫 줄 제목");
-  assert.match(mine[0].items[0].photo, /^\/api\/assets\//);
-  assert.equal(mine[0].share, null);
-  // 다른 사람의 기록·태그는 보이지 않고, 남의 태그로 공개 설정을 만들 수 없다
+  assert.equal(mine.length, 2);
+  const [full, none] = mine;
+  assert.equal(full.tag.name, "물길");
+  assert.equal(full.count, 1);
+  assert.deepEqual(full.moods, { 뿌듯해요: 1 });
+  assert.equal(full.items[0].title, "첫 줄 제목");
+  assert.match(full.items[0].photo, /^\/api\/assets\//);
+  assert.equal(full.ended, false);
+  assert.equal(full.share, undefined);
+  assert.equal(none.tag.id, empty.id);
+  assert.equal(none.count, 0);
+  // 다른 사람의 기록·태그는 보이지 않는다
   assert.deepEqual(
     (await call("GET", "/me/projects", undefined, bob.cookie)).json().projects,
     [],
   );
-  const put = (body, cookie = alice.cookie) =>
-    call("PUT", `/me/projects/${tag.id}/share`, body, cookie);
-  assert.equal((await put({ on: true }, bob.cookie)).statusCode, 404);
-  assert.equal((await put({ on: "yes" })).statusCode, 422);
-  // 설정만 바꾸고 공개는 꺼져 있으면 링크가 열리지 않는다
-  const { token } = (await put({ showMoods: false })).json().share;
-  assert.equal((await call("GET", `/p/${token}`)).statusCode, 404);
-  assert.equal((await put({ on: true })).json().share.token, token);
-  // 로그인 없이 공개 페이지를 본다: 제목·날짜·사진만, 본문·기록 id·(꺼 둔) 기분은 없다
-  const open = await call("GET", `/p/${token}`);
-  assert.equal(open.statusCode, 200);
-  const pub = open.json();
-  assert.equal(pub.owner.nickname, "alice");
-  assert.equal(pub.project.tag.name, "물길");
-  assert.equal(pub.project.items[0].title, "첫 줄 제목");
-  assert.equal(pub.project.items[0].id, undefined);
-  assert.equal(pub.project.items[0].mood, "");
-  assert.deepEqual(pub.project.moods, {});
-  assert.doesNotMatch(open.body, /본문은 공개되지/);
-  const photo = pub.project.items[0].photo.replace(/^\/api/, "");
-  assert.equal((await call("GET", photo)).statusCode, 200);
-  // 기분 공개를 켜면 기분이 보인다
-  await put({ showMoods: true });
-  assert.deepEqual((await call("GET", `/p/${token}`)).json().project.moods, {
-    뿌듯해요: 1,
-  });
-  // 프로젝트에 없는 사진은 공개 토큰으로 열리지 않는다
-  assert.equal(
-    (
-      await call(
-        "GET",
-        `/assets/${hidden.uploadIds[0]}?project=${encodeURIComponent(token)}`,
-      )
-    ).statusCode,
-    404,
-  );
-  // 기록을 숨기면 그 사진도 닫히고, 공개할 기록이 없으면 링크가 닫힌다
-  await put({ hiddenIds: [r.id] });
-  assert.equal((await call("GET", photo)).statusCode, 404);
-  assert.equal((await call("GET", `/p/${token}`)).statusCode, 404);
-  // 공개를 끄면 링크가 닫힌다
-  await put({ hiddenIds: [], on: false });
-  assert.equal((await call("GET", `/p/${token}`)).statusCode, 404);
-  assert.equal((await call("GET", photo)).statusCode, 404);
 });
