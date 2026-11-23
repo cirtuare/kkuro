@@ -292,7 +292,7 @@ export function SourceExtras({
       {/* 초대·공개 범위는 더보기 밖으로 꺼내 항상 보이게 한다 (UT U1·U11·U13) */}
       {owner && (
         <section className="access-box">
-          <h2>누가 볼 수 있어요?</h2>
+          <h2>게시글 공개 범위</h2>
           <label>
             <span className="sr-only">기록 공개 범위</span>
             <select
@@ -321,7 +321,7 @@ export function SourceExtras({
       )}
       {owner && source.kind === "record" && (
         <section className="access-box">
-          <h2>함께한 친구 초대</h2>
+          <h2>게시글을 공개할 친구 선택</h2>
           <p className="helper">
             친구가 수락하면 공개 범위가 '함께한 친구'일 때 이 기록을 보고
             댓글·반응을 남길 수 있어요. 기록을 고치거나 지우는 건 나만 할 수
@@ -338,7 +338,7 @@ export function SourceExtras({
           )}
           {!!source.tags?.length && (
             <label>
-              초대 범위
+              공개 범위
               <select value={scope} onChange={(e) => setScope(e.target.value)}>
                 <option value="">이 기록만</option>
                 {source.tags.map((t) => (
@@ -374,8 +374,7 @@ export function SourceExtras({
           />
         </section>
       )}
-      <details className="manage">
-        <summary>더보기</summary>
+      <section className="manage">
         <h2>함께한 사람과 나의 역할</h2>
         {!owner && (
           <div className="tag-row">
@@ -498,7 +497,7 @@ export function SourceExtras({
           </>
         )}
         {children}
-      </details>
+      </section>
     </section>
   );
 }
@@ -698,7 +697,7 @@ export function Invitations() {
   const [failure, setFailure] = useState("");
   return (
     <>
-      <Header title="함께한 기록" back="/library" />
+      <Header title="공유한 기록" back="/library" />
       <main className="page-content">
         <p className="page-intro">
           수락한 활동은 같은 원본을 함께 봐요.

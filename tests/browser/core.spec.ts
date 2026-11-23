@@ -73,12 +73,14 @@ test("photo → mood → reflection → project page → public link, desktop an
     path: "design/screenshots/feed-desktop.png",
     fullPage: true,
   });
-  await page.getByRole("button", { name: "오늘의 순간을 남겨볼까?" }).click();
+  await page
+    .getByRole("button", { name: "오늘 기억에 남았던 순간은?" })
+    .click();
   await page
     .locator("input[type=file]")
     .setInputFiles(path.resolve("public/demo/interview.png"));
   await page
-    .getByLabel("한 줄 이야기")
+    .getByLabel("한 줄 설명")
     .fill("함께 질문을 바꾼 날\n더 구체적으로 물으니 새로운 이야기가 나왔다.");
   await page.getByLabel("새 프로젝트 태그").fill("인터뷰연습");
   await page.getByRole("button", { name: "추가", exact: true }).click();
@@ -114,7 +116,7 @@ test("photo → mood → reflection → project page → public link, desktop an
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/library");
   await page.getByRole("button", { name: /#인터뷰연습/ }).click();
-  await expect(page.getByText("마음의 흐름")).toBeVisible();
+  await expect(page.getByText("마음 그래프", { exact: true })).toBeVisible();
   await expect(page.getByText("뿌듯해요").first()).toBeVisible();
   await expect(
     page.getByRole("button", { name: "함께 질문을 바꾼 날 열기" }),
@@ -129,7 +131,7 @@ test("photo → mood → reflection → project page → public link, desktop an
   await page.getByRole("tab", { name: /공개 화면/ }).click();
   await expect(page.getByText("공개하면 이렇게 보여요")).toBeVisible();
   await page.getByLabel("링크로 공개하기").check();
-  await page.getByLabel("기분과 마음 그래프도 보이기").check();
+  await page.getByLabel("마음 그래프도 보이기").check();
   await expect(page.getByText("방문자에게 이렇게 보여요")).toBeVisible();
   const link = await page.getByLabel("공개 링크 주소").inputValue();
   // 로그인하지 않은 사람도 공개 페이지를 본다

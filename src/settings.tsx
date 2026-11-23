@@ -45,7 +45,6 @@ export function Preferences() {
     <>
       <Header title="질문과 알림" back="/profile" />
       <main className="page-content">
-        <p className="page-intro">꼭 필요한 것만 켜 둘 수 있어.</p>
         <ErrorBox message={error || failure} />
         {!form ? (
           <Loading />
@@ -57,7 +56,7 @@ export function Preferences() {
                 checked={form.recordPromptEnabled}
                 onChange={(e) => field("recordPromptEnabled", e.target.checked)}
               />
-              기록을 남기면 꾸로 질문 받기
+              꾸로 질문 받기
             </label>
             <label className="check-label">
               <input
@@ -163,7 +162,7 @@ export function Notifications() {
       <main className="page-content">
         <ErrorBox message={error || failure} />
         <button className="notification" onClick={() => go("/collaborations")}>
-          <strong>함께한 기록</strong>
+          <strong>공유한 기록</strong>
           <small>참여 요청과 수락한 활동 보기</small>
         </button>
         {!data ? (
@@ -193,7 +192,7 @@ export function Notifications() {
                     {
                       message: "새 메시지가 도착했어요",
                       prompt: "꾸로가 이야기를 기다려요",
-                      collaboration: "함께한 기록의 참여 요청이 왔어요",
+                      collaboration: "공유한 기록의 참여 요청이 왔어요",
                     } as any
                   )[n.kind]
                 }

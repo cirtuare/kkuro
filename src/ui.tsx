@@ -236,7 +236,7 @@ export const MOODS = [
 export function MoodPicker({
   value,
   onChange,
-  label = "지금 기분은 어때?",
+  label = "어떤 기분을 느꼈어?",
 }: {
   value: string;
   onChange: (v: string) => void;

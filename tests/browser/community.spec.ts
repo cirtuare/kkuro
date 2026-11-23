@@ -77,7 +77,6 @@ test("two people accept a shared record, comment, react, exchange DM, report and
   await expect(
     bob.getByRole("img", { name: "함께 질문을 고른 순간" }),
   ).toBeVisible();
-  await bob.getByText("더보기", { exact: true }).click();
   await bob.getByLabel("내가 맡은 역할").fill("질문을 검토했다");
   await bob.getByRole("button", { name: "내 역할 저장" }).click();
   await bob.getByLabel("댓글 남기기").fill("함께해줘서 고마워");
@@ -123,7 +122,6 @@ test("two people accept a shared record, comment, react, exchange DM, report and
   await bob.getByRole("button", { name: "전송 취소" }).click();
   await expect(bob.getByText("취소한 메시지예요.")).toBeVisible();
   await bob.goto(`/records/${record.id}`);
-  await bob.getByText("더보기", { exact: true }).click();
   await bob.getByRole("button", { name: "참여 연결 해제" }).click();
   await bob.goto(`/records/${record.id}`);
   await expect(bob.getByRole("alert")).toContainText("찾을 수 없어요");

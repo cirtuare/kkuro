@@ -2020,7 +2020,8 @@ summary {
   font-weight: 500;
   color: var(--muted);
 }
-.manage[open] {
+.manage[open],
+section.manage {
   display: flex;
   flex-direction: column;
   gap: 16px;

@@ -110,9 +110,9 @@ export function Projects() {
       <button className="project-cover new" onClick={() => go("/records/new")}>
         <Icon name="plus" />
         <small>
-          새 기록에 프로젝트 태그를
+          같은 프로젝트 기록끼리
           <br />
-          붙이면 여기 모여요
+          모아서 확인해요
         </small>
       </button>
     </div>
@@ -232,7 +232,7 @@ function ProjectView({
       )}
       {!!Object.keys(p.moods).length && (
         <section className="project-card static">
-          <h2>마음의 흐름</h2>
+          <h2>마음 그래프</h2>
           <MoodDonut moods={p.moods} />
         </section>
       )}
@@ -314,7 +314,7 @@ export function ProjectPage({
             className="sheet-action"
             onClick={() => go(`/artifacts/new?tag=${tagId}`)}
           >
-            결과물(파일·링크) 추가하기
+            활동 결과물(파일·링크) 추가하기
           </button>
         </Sheet>
       )}
@@ -389,7 +389,7 @@ export function ProjectPage({
                       disabled={busy}
                       onChange={(e) => save({ showMoods: e.target.checked })}
                     />
-                    기분과 마음 그래프도 보이기
+                    마음 그래프도 보이기
                   </label>
                   <details className="manage">
                     <summary>

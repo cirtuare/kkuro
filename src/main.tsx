@@ -170,11 +170,7 @@ function Login({ onLogin }: { onLogin: (u: User | null) => void }) {
             <br />
             이야기가 되도록.
           </h1>
-          <p>
-            사진 한 장에서 시작해도 좋아.
-            <br />
-            꾸로와 돌아보고, 나의 성장을 모아 보자.
-          </p>
+          <p>꾸로와 함께 나의 성장 기록을 작성하자.</p>
         </div>
         <img
           src="/design/kkuro-pose-a.svg"
@@ -184,7 +180,6 @@ function Login({ onLogin }: { onLogin: (u: User | null) => void }) {
       </section>
       <section className="login-form">
         <img src="/design/kkuro-pose-a.svg" className="small-mascot" alt="" />
-        <h2>안녕, 기다리고 있었어.</h2>
         <p>카카오 계정으로 나의 기록을 시작해요.</p>
         <ErrorBox message={error || configError} />
         <Button
@@ -347,7 +342,6 @@ function Feed() {
             art={newLetter ? "/design/letter-closed.svg" : undefined}
             onClick={() => go("/letters")}
           />
-          <LabeledIcon icon="send" label="쪽지" onClick={() => go("/inbox")} />
         </div>
       </Header>
       <main className="page-content feed">
@@ -370,7 +364,7 @@ function Feed() {
           )}
         </div>
         <button className="quick-post" onClick={() => go("/records/new")}>
-          <Icon name="plus" /> 오늘의 순간을 남겨볼까?
+          <Icon name="plus" /> 오늘 기억에 남았던 순간은?
         </button>
         {/* 언제 기록하면 되는지 계기를 준다 (교수 면담 U25) */}
         <p className="helper trigger-label">이럴 때 남겨봐</p>
@@ -400,7 +394,7 @@ function Feed() {
         ) : shown.length ? (
           shown.map((s) => <SourceCard key={s.id} source={s} />)
         ) : (
-          <Empty title="오늘의 첫 순간을 남겨볼까?">
+          <Empty title="오늘 프로젝트 활동 중 기억에 남는 순간이 있었어?">
             완벽한 문장보다 사진 한 장이면 충분해.
           </Empty>
         )}
@@ -551,7 +545,7 @@ function SourceForm({
             <Icon name="image" size={32} />
             <strong>
               {kind === "record"
-                ? "사진으로 순간을 담아줘"
+                ? "어떤 순간이었는지 알려줘"
                 : "결과물 파일 추가"}
             </strong>
             <span>
@@ -648,7 +642,7 @@ function SourceForm({
           )}
           <Fold fold={kind === "artifact"}>
             <label>
-              {kind === "record" ? "한 줄 이야기" : "결과물 이야기"}{" "}
+              {kind === "record" ? "한 줄 설명" : "결과물 이야기"}{" "}
               <span className="optional">선택</span>
               <textarea
                 value={caption}
@@ -740,7 +734,7 @@ function SourceForm({
           {/* 공개 범위는 접지 않고, 고르는 즉시 누가 볼 수 있는지 문장으로 보여준다 (UT U11) */}
           <div className="access-box">
             <Segmented
-              label="누가 볼 수 있어요?"
+              label="게시글 공개 범위"
               value={visibility}
               onChange={setVisibility}
               options={[
@@ -1031,7 +1025,7 @@ function Messages({ user, recordId }: { user: User; recordId?: string }) {
           <img src="/design/kkuro-pose-a.svg" alt="" />
           <span>
             <strong>나의 기록 친구 꾸로</strong>
-            <small>거꾸로캠퍼스 캐릭터 · AI와 나누는 개인 대화</small>
+            <small>AI와 나누는 개인 대화</small>
           </span>
         </div>
         {messages && !messages.items.length && (
@@ -1226,7 +1220,6 @@ function Messages({ user, recordId }: { user: User; recordId?: string }) {
                       ? "AI가 만든 회고 질문"
                       : "지금 돌아보는 질문"}{" "}
                     · {active.questionIndex + 1}/3
-                    {active.recordId ? " · 이 기록을 보고 물었어요" : ""}
                   </span>
                   <p>{active.question?.text}</p>
                 </div>
@@ -1264,10 +1257,10 @@ function Messages({ user, recordId }: { user: User; recordId?: string }) {
             {done && (
               <div className="reflection-done" role="status">
                 <img src="/design/kkuro-pose-c.svg" alt="" />
-                <strong>오늘 질문 3개를 모두 이야기했어</strong>
+                <strong>질문에 모두 답했어</strong>
                 <small>
-                  나눈 이야기는 '내 기록'에 남았어. 다음에도 마음이 움직이는
-                  순간이 오면 남겨줘.
+                  나눈 이야기는 '내 기록'에 저장돼. 다음에도 기억에 남는 순간이
+                  생기면 기록을 남겨줘.
                 </small>
               </div>
             )}
@@ -1587,10 +1580,12 @@ function App() {
     href === "/"
       ? pathname === "/"
       : pathname.startsWith(href) ||
-        (href === "/library" && pathname.startsWith("/projects"));
+        (href === "/library" && pathname.startsWith("/projects")) ||
+        (href === "/inbox" && pathname.startsWith("/conversations"));
   const nav = [
     ["/", "home", "피드"],
     ["/library", "folder", "내 기록"],
+    ["/inbox", "send", "메시지"],
     ["/profile", "user", "마이페이지"],
   ];
   return (
