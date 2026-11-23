@@ -3544,3 +3544,135 @@ strong {
   background: none;
   color: var(--muted);
 }
+
+/* 폼·상세 10차 */
+.mood-chips .chip-add {
+  min-width: 44px;
+  border-style: dashed;
+  color: var(--primary);
+  font-size: 18px;
+  line-height: 1;
+}
+.mood-chips .chip-input {
+  width: 130px;
+  min-height: 0;
+  padding: 10px 14px;
+  border-radius: 999px;
+  font-size: 14px;
+}
+.friend-tag {
+  display: grid;
+  gap: 10px;
+}
+.friend-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-right: 6px;
+  font-size: 14px;
+}
+.friend-chip button {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  color: var(--muted);
+}
+.post-actions .icon-button {
+  width: 44px;
+  justify-content: center;
+}
+.detail-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.detail-foot .text-button,
+.detail-foot .report-control {
+  margin: 0;
+  min-height: 36px;
+  font-size: 12px;
+}
+.comments {
+  display: grid;
+  gap: 0;
+}
+.comments h2 {
+  margin: 0 0 8px;
+}
+.comment {
+  display: flex;
+  gap: 10px;
+  padding: 10px 0;
+  border-bottom: 0;
+}
+.comment .avatar,
+.comment-composer .avatar {
+  width: 32px;
+  height: 32px;
+  font-size: 13px;
+}
+.comment-main {
+  flex: 1;
+  min-width: 0;
+}
+.comment-main p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.comment-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 12px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.comment-meta .text-button,
+.comment-meta .report-control {
+  min-height: 32px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.comment-composer {
+  position: sticky;
+  bottom: 0;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 10px 0;
+  background: white;
+  border-top: 1px solid var(--border);
+}
+.comment-composer input {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  padding: 8px 16px;
+  border-radius: 999px;
+}
+.comment-composer .text-button {
+  min-height: 40px;
+  text-decoration: none;
+  font-weight: 600;
+}
+.comment-composer .text-button:disabled {
+  color: var(--muted);
+}
+@media (max-width: 760px) {
+  .comment-composer {
+    bottom: 72px;
+  }
+}

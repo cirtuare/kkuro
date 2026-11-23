@@ -37,7 +37,7 @@ function Tile({ s }: { s: Source }) {
         <span className="tile-text">{sourceTitle(s)}</span>
       )}
       <span className="tile-badge">
-        {s.visibility === "participants" ? "함께한 친구" : "나만 보기"}
+        {s.visibility === "participants" ? "친구와 보기" : "나만 보기"}
       </span>
     </button>
   );

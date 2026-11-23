@@ -14,7 +14,6 @@ import {
   useLoad,
   usePaged,
   Icon,
-  Segmented,
   Button,
   ErrorBox,
   Empty,
@@ -28,7 +27,13 @@ import {
   dateLabel,
   AiConsentHost,
 } from "./ui";
-import { SourceExtras, Inbox, HumanChat, Invitations } from "./community";
+import {
+  SourceExtras,
+  Inbox,
+  HumanChat,
+  Invitations,
+  UserSearch,
+} from "./community";
 import {
   Preferences,
   Safety,
@@ -214,19 +219,6 @@ function Login({ onLogin }: { onLogin: (u: User | null) => void }) {
   );
 }
 
-function Fold({ fold, children }: { fold: boolean; children: ReactNode }) {
-  return fold ? (
-    <details className="manage">
-      <summary>
-        더 입력하기
-        <small>이야기 · 프로젝트 태그 · 활동일 · 관련 과정 기록</small>
-      </summary>
-      <div className="fold-body">{children}</div>
-    </details>
-  ) : (
-    <>{children}</>
-  );
-}
 function SourceCard({ source }: { source: Source }) {
   const open = () =>
     go(`/${source.kind === "artifact" ? "artifacts" : "records"}/${source.id}`);
@@ -236,6 +228,9 @@ function SourceCard({ source }: { source: Source }) {
     ? source.caption.split("\n").slice(1).join("\n")
     : "";
   const nickname = source.author?.nickname ?? "나의 기록";
+  const moodText = (source.moods?.length ? source.moods : [source.mood])
+    .filter(Boolean)
+    .join(", ");
   return (
     <article className="record-card">
       <div className="record-meta">
@@ -250,9 +245,9 @@ function SourceCard({ source }: { source: Source }) {
         <span>
           {dateLabel(source.activityDate)}
           {source.visibility === "participants"
-            ? " · 함께한 친구와 보기"
+            ? " · 친구와 보기"
             : " · 나만 보기"}
-          {source.mood ? ` · ${source.mood}` : ""}
+          {moodText ? ` · ${moodText}` : ""}
         </span>
       </div>
       <button
@@ -271,8 +266,10 @@ function SourceCard({ source }: { source: Source }) {
         )}
       </button>
       <div className="post-actions">
-        <LabeledIcon icon="chat" label="댓글·반응" onClick={open} />
-        {source.kind !== "artifact" && (
+        <button className="icon-button" aria-label="댓글·반응" onClick={open}>
+          <Icon name="chat" size={20} />
+        </button>
+        {source.kind !== "artifact" && !source.reflectionDone && (
           <LabeledIcon
             icon="spark"
             label="이 기록 돌아보기"
@@ -288,7 +285,7 @@ function SourceCard({ source }: { source: Source }) {
         <div className="tag-row">
           {source.tags.map((t) => (
             <span className="tag" key={t.id}>
-              #{t.name}
+              {t.name}
             </span>
           ))}
         </div>
@@ -397,6 +394,10 @@ function Feed() {
         ) : (
           <Empty title="오늘 프로젝트 활동 중 기억에 남는 순간이 있었어?">
             완벽한 문장보다 사진 한 장이면 충분해.
+            <br />
+            {/* 첫 사용 안내: 새 사용자가 가장 먼저 보는 빈 피드에 기록·결과물의 차이를 알려준다 */}
+            기록은 과정을 남기는 곳이고, 결과물은 그 결과로 나온 파일·링크를
+            모아두는 곳이에요.
           </Empty>
         )}
         {(cursor === undefined ? data?.nextCursor : cursor) && (
@@ -428,34 +429,13 @@ function SourceForm({
     const t = new URLSearchParams(location.search).get("tag");
     return t ? [t] : [];
   });
-  const [tagName, setTagName] = useState("");
-  const [visibility, setVisibility] = useState("private");
-  // 프로젝트 친구가 정해진 태그를 고르면 새 기록은 '함께한 친구'가 기본이다 (서버가 자동으로 초대)
-  const [tagFriends, setTagFriends] = useState<{ id: string; count: number }[]>(
+  const [friends, setFriends] = useState<{ id: string; nickname: string }[]>(
     [],
   );
-  useEffect(() => {
-    if (kind !== "record" || sourceId) return;
-    let live = true;
-    Promise.all(
-      tagIds.map((id) =>
-        api(`/me/projects/${id}/friends`)
-          .then((r) => ({ id, count: r.friends.length }))
-          .catch(() => ({ id, count: 0 })),
-      ),
-    ).then((list) => {
-      if (!live) return;
-      const withFriends = list.filter((x) => x.count);
-      setTagFriends(withFriends);
-      if (withFriends.length) setVisibility("participants");
-    });
-    return () => {
-      live = false;
-    };
-  }, [tagIds, kind, sourceId]);
-  const [mood, setMood] = useState(() => {
+  const [remove, setRemove] = useState(false);
+  const [moods, setMoods] = useState<string[]>(() => {
     const m = new URLSearchParams(location.search).get("mood") ?? "";
-    return MOODS.includes(m) ? m : "";
+    return MOODS.includes(m) ? [m] : [];
   });
   const [skills, setSkills] = useState<string[]>([]);
   const [sourceRecordIds, setSourceRecordIds] = useState<string[]>([]);
@@ -467,7 +447,7 @@ function SourceForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [progress, setProgress] = useState("");
-  const { data: tags, reload: reloadTags } = useLoad<{ items: Tag[] }>("/tags");
+  const { data: tags } = useLoad<{ items: Tag[] }>("/tags");
   const plural = kind === "record" ? "records" : "artifacts";
   useEffect(() => {
     if (sourceId)
@@ -481,8 +461,8 @@ function SourceForm({
           setDate(s.activityDate);
           setTagIds(s.tagIds);
           setKeepUploads(s.uploadIds);
-          setVisibility(s.visibility);
-          setMood(s.mood ?? "");
+          setMoods(s.moods?.length ? s.moods : s.mood ? [s.mood] : []);
+          setFriends(r.participants ?? []);
           setSkills(s.skills ?? []);
           setSourceRecordIds(s.sourceRecordIds ?? []);
         })
@@ -493,23 +473,22 @@ function SourceForm({
     setPreviewUrls(urls);
     return () => urls.forEach(URL.revokeObjectURL);
   }, [files]);
-  async function addTag() {
-    if (!tagName.trim()) return;
+  async function erase() {
+    setBusy(true);
     try {
-      const r = await api("/tags", "POST", { name: tagName });
-      setTagIds((ids) => [...new Set([...ids, r.tag.id])]);
-      setTagName("");
-      reloadTags();
+      await api(`/${plural}/${sourceId}`, "DELETE");
+      go("/library");
     } catch (e) {
       setError((e as Error).message);
+      setBusy(false);
     }
   }
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (sourceId && !source) return;
-    if (kind === "record" && !sourceId && !mood) {
+    if (kind === "record" && !sourceId && !moods.length) {
       setError(
-        "지금 기분을 하나 골라줘. 나중에 이 기록이 왜 남았는지 떠올리기 쉬워져.",
+        "지금 기분을 하나 이상 골라줘. 나중에 이 기록이 왜 남았는지 떠올리기 쉬워져.",
       );
       return;
     }
@@ -529,11 +508,12 @@ function SourceForm({
       setProgress("기록 저장 중");
       const body = {
         caption,
-        ...(kind === "record" ? { mood, skills } : {}),
+        ...(kind === "record"
+          ? { moods, skills, friendIds: friends.map((f) => f.id) }
+          : {}),
         title,
         url: link,
         activityDate,
-        visibility,
         ...(kind === "artifact" ? { sourceRecordIds } : {}),
         tagIds,
         uploadIds,
@@ -551,6 +531,10 @@ function SourceForm({
       setProgress("");
     }
   }
+  // 종료된 프로젝트는 고를 수 없다 (이미 붙어 있는 건 그대로 보인다)
+  const pickable = (tags?.items ?? []).filter(
+    (t) => !t.ended || tagIds.includes(t.id),
+  );
   return (
     <>
       <Header
@@ -568,7 +552,7 @@ function SourceForm({
       <main className="page-content">
         <form className="source-form" onSubmit={submit}>
           <label className="upload-zone">
-            <Icon name="image" size={32} />
+            <Icon name={kind === "record" ? "image" : "file"} size={32} />
             <strong>
               {kind === "record"
                 ? "어떤 순간이었는지 알려줘"
@@ -636,16 +620,14 @@ function SourceForm({
               ))}
             </div>
           )}
-          {kind === "record" && <MoodPicker value={mood} onChange={setMood} />}
+          {kind === "record" && (
+            <MoodPicker value={moods} onChange={setMoods} />
+          )}
           {kind === "record" && (
             <SkillPicker value={skills} onChange={setSkills} />
           )}
           {kind === "artifact" && (
             <>
-              <p className="helper">
-                기록은 과정을 남기는 곳이고, 결과물은 그 결과로 나온 파일·링크를
-                모아두는 곳이에요.
-              </p>
               <label>
                 제목
                 <input
@@ -669,127 +651,123 @@ function SourceForm({
               </label>
             </>
           )}
-          <Fold fold={kind === "artifact"}>
-            <label>
-              {kind === "record" ? "한 줄 설명" : "결과물 이야기"}{" "}
-              <span className="optional">선택</span>
-              <textarea
-                value={caption}
-                onChange={(e) => setCaption(e.target.value)}
-                placeholder={
-                  kind === "record"
-                    ? "어떤 순간이었어? 짧게 적어도 괜찮아."
-                    : "이 결과물을 짧게 소개해줘."
-                }
-                rows={4}
-                maxLength={5000}
-              />
-            </label>
-            <fieldset>
-              <legend>프로젝트 태그</legend>
-              <div className="tag-row">
-                {tags?.items.map((t) => (
-                  <button
-                    type="button"
-                    className={`tag toggle ${tagIds.includes(t.id) ? "selected" : ""}`}
-                    aria-pressed={tagIds.includes(t.id)}
-                    key={t.id}
-                    onClick={() =>
-                      setTagIds((x) =>
-                        x.includes(t.id)
-                          ? x.filter((i) => i !== t.id)
-                          : [...x, t.id],
-                      )
-                    }
-                  >
-                    #{t.name}
-                  </button>
-                ))}
-              </div>
-              <div className="inline-input">
-                <input
-                  aria-label="새 프로젝트 태그"
-                  value={tagName}
-                  onChange={(e) => setTagName(e.target.value)}
-                  placeholder="새 프로젝트 이름"
-                  maxLength={40}
-                />
-                <Button secondary onClick={addTag}>
-                  추가
-                </Button>
-              </div>
-            </fieldset>
-            <div className="form-columns">
-              <label>
-                활동일
-                <input
-                  type="date"
-                  value={activityDate}
-                  onChange={(e) => setDate(e.target.value)}
-                  required
-                />
-              </label>
-            </div>
-            {kind === "artifact" && (
-              <fieldset className="check-list">
-                <legend>관련 과정 기록</legend>
-                {linkedRecords.data?.items.map((r) => (
-                  <label key={r.id}>
-                    <input
-                      type="checkbox"
-                      checked={sourceRecordIds.includes(r.id)}
-                      onChange={(e) =>
-                        setSourceRecordIds(
-                          e.target.checked
-                            ? [...sourceRecordIds, r.id]
-                            : sourceRecordIds.filter((x) => x !== r.id),
-                        )
-                      }
-                    />
-                    {sourceTitle(r)}
-                  </label>
-                ))}
-                {linkedRecords.data?.nextCursor && (
-                  <Button secondary onClick={linkedRecords.more}>
-                    과정 기록 더 보기
-                  </Button>
-                )}
-                <p className="helper">
-                  연결한 기록에 함께한 친구가 이 결과물도 함께 볼 수 있어요.
-                </p>
-              </fieldset>
-            )}
-          </Fold>
-          {/* 공개 범위는 접지 않고, 고르는 즉시 누가 볼 수 있는지 문장으로 보여준다 (UT U11) */}
-          <div className="access-box">
-            <Segmented
-              label="게시글 공개 범위"
-              value={visibility}
-              onChange={setVisibility}
-              options={[
-                { value: "private", label: "나만 보기" },
-                { value: "participants", label: "함께한 친구" },
-              ]}
+          <label>
+            {kind === "record" ? "한 줄 설명" : "결과물 이야기"}{" "}
+            <span className="optional">선택</span>
+            <textarea
+              value={caption}
+              onChange={(e) => setCaption(e.target.value)}
+              placeholder={
+                kind === "record"
+                  ? "어떤 순간이었어? 짧게 적어도 괜찮아."
+                  : "이 결과물을 짧게 소개해줘."
+              }
+              rows={2}
+              maxLength={5000}
             />
-            <p className="helper" role="status">
-              {visibility === "private"
-                ? "나만 볼 수 있어요."
-                : "내가 초대해서 수락한 친구도 볼 수 있어요. 그 밖의 사람에게는 보이지 않아요."}
-            </p>
-            {!!tagFriends.length && (
+          </label>
+          <fieldset>
+            <legend>프로젝트 태그</legend>
+            <div className="tag-row">
+              {pickable.map((t) => (
+                <button
+                  type="button"
+                  className={`tag toggle ${tagIds.includes(t.id) ? "selected" : ""}`}
+                  aria-pressed={tagIds.includes(t.id)}
+                  key={t.id}
+                  onClick={() =>
+                    setTagIds((x) => (x.includes(t.id) ? [] : [t.id]))
+                  }
+                >
+                  {t.name}
+                </button>
+              ))}
+            </div>
+            {tags && !pickable.length && (
               <p className="helper">
-                {tagFriends
-                  .map(
-                    (f) =>
-                      `#${tags?.items.find((t) => t.id === f.id)?.name ?? "프로젝트"} 친구 ${f.count}명`,
-                  )
-                  .join(", ")}
-                {visibility === "participants"
-                  ? "에게 자동으로 공개돼요."
-                  : "에게 초대가 가지만 '나만 보기'라 아직 볼 수 없어요."}
+                내 기록 &gt; 프로젝트에서 프로젝트를 먼저 만들어줘.
               </p>
             )}
+          </fieldset>
+          {kind === "record" && (
+            <fieldset className="friend-tag">
+              <legend>친구 태그</legend>
+              {!!friends.length && (
+                <div className="tag-row">
+                  {friends.map((f) => (
+                    <span className="tag friend-chip" key={f.id}>
+                      {f.nickname}
+                      <button
+                        type="button"
+                        aria-label={`${f.nickname} 태그 해제`}
+                        onClick={() =>
+                          setFriends((x) => x.filter((y) => y.id !== f.id))
+                        }
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+              <UserSearch
+                label="태그할 친구 찾기"
+                action="태그"
+                exclude={friends.map((f) => f.id)}
+                onSelect={async (u) =>
+                  setFriends((x) =>
+                    x.some((y) => y.id === u.id)
+                      ? x
+                      : [...x, { id: u.id, nickname: u.nickname }],
+                  )
+                }
+              />
+              <p className="helper">
+                태그한 친구에게 DM으로 기록이 전해져요. 태그한 친구만 볼 수
+                있어요.
+              </p>
+            </fieldset>
+          )}
+          <div className="form-columns">
+            <label>
+              활동일
+              <input
+                type="date"
+                value={activityDate}
+                onChange={(e) => setDate(e.target.value)}
+                required
+              />
+            </label>
           </div>
+          {kind === "artifact" && (
+            <fieldset className="check-list">
+              <legend>관련 과정 기록</legend>
+              {linkedRecords.data?.items.map((r) => (
+                <label key={r.id}>
+                  <input
+                    type="checkbox"
+                    checked={sourceRecordIds.includes(r.id)}
+                    onChange={(e) =>
+                      setSourceRecordIds(
+                        e.target.checked
+                          ? [...sourceRecordIds, r.id]
+                          : sourceRecordIds.filter((x) => x !== r.id),
+                      )
+                    }
+                  />
+                  {sourceTitle(r)}
+                </label>
+              ))}
+              {linkedRecords.data?.nextCursor && (
+                <Button secondary onClick={linkedRecords.more}>
+                  과정 기록 더 보기
+                </Button>
+              )}
+              <p className="helper">
+                연결한 기록에 함께한 친구가 이 결과물도 함께 볼 수 있어요.
+              </p>
+            </fieldset>
+          )}
           {kind === "artifact" && link && (
             <>
               <Button
@@ -826,6 +804,31 @@ function SourceForm({
             {busy ? progress : "기록에 저장하기"}{" "}
             <Icon name="check" size={18} />
           </Button>
+          {sourceId &&
+            (remove ? (
+              <div className="confirm-box">
+                <p>
+                  기록을 삭제하면 이 기록으로 만든 편지와 회고에서도 사용할 수
+                  없어요.
+                </p>
+                <div className="button-row">
+                  <Button secondary onClick={() => setRemove(false)}>
+                    취소
+                  </Button>
+                  <Button disabled={busy} onClick={erase}>
+                    삭제하기
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="text-button danger"
+                onClick={() => setRemove(true)}
+              >
+                기록 삭제
+              </button>
+            ))}
         </form>
       </main>
     </>
@@ -842,20 +845,7 @@ function Detail({
 }) {
   const plural = kind === "record" ? "records" : "artifacts";
   const { data, error, reload } = useLoad<any>(`/${plural}/${sourceId}`);
-  const [remove, setRemove] = useState(false);
-  const [actionError, setActionError] = useState("");
-  const [busy, setBusy] = useState(false);
   const s: Source | undefined = data?.[kind];
-  async function erase() {
-    setBusy(true);
-    try {
-      await api(`/${plural}/${sourceId}`, "DELETE");
-      go("/library");
-    } catch (e) {
-      setActionError((e as Error).message);
-      setBusy(false);
-    }
-  }
   return (
     <>
       <Header
@@ -873,7 +863,7 @@ function Detail({
         )}
       </Header>
       <main className="page-content">
-        <ErrorBox message={error || actionError} />
+        <ErrorBox message={error} />
         {!s && !error ? (
           <Loading />
         ) : (
@@ -913,33 +903,6 @@ function Detail({
                       {a.filename} 다운로드
                     </a>
                   ))}
-                {s.ownerId === user.id && (
-                  <div className="detail-actions">
-                    {remove ? (
-                      <div className="confirm-box">
-                        <p>
-                          기록을 삭제하면 이 기록으로 만든 편지와 회고에서도
-                          사용할 수 없어요.
-                        </p>
-                        <div className="button-row">
-                          <Button secondary onClick={() => setRemove(false)}>
-                            취소
-                          </Button>
-                          <Button disabled={busy} onClick={erase}>
-                            삭제하기
-                          </Button>
-                        </div>
-                      </div>
-                    ) : (
-                      <button
-                        className="text-button danger"
-                        onClick={() => setRemove(true)}
-                      >
-                        기록 삭제
-                      </button>
-                    )}
-                  </div>
-                )}
               </SourceExtras>
             </>
           )

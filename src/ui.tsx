@@ -153,6 +153,12 @@ export function Icon({ name, size = 22 }: { name: string; size?: number }) {
         <path d="m3 17 5-5 4 4 4-6 5 7" />
       </>
     ),
+    file: (
+      <>
+        <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z" />
+        <path d="M14 3v5h5M9 13h6M9 17h6" />
+      </>
+    ),
     search: (
       <>
         <circle cx="10" cy="10" r="6" />
@@ -233,35 +239,107 @@ export const MOODS = [
   "막막해요",
   "아쉬워요",
 ];
+// 프리셋 칩 + 줄 끝 '+' 로 직접 입력(12자 이하), 여러 개 선택
+function ChipPicker({
+  label,
+  presets,
+  value,
+  onChange,
+  max,
+}: {
+  label: string;
+  presets: string[];
+  value: string[];
+  onChange: (v: string[]) => void;
+  max: number;
+}) {
+  const [adding, setAdding] = useState(false),
+    [draft, setDraft] = useState("");
+  const full = value.length >= max;
+  function add() {
+    const t = draft.trim();
+    if (t && !value.includes(t) && !full) onChange([...value, t]);
+    setDraft("");
+    setAdding(false);
+  }
+  return (
+    <div className="field">
+      <span className="field-label">
+        {label} <small>({max}개까지)</small>
+      </span>
+      <div className="mood-chips" role="group" aria-label={label}>
+        {[...presets, ...value.filter((v) => !presets.includes(v))].map((m) => {
+          const on = value.includes(m);
+          return (
+            <button
+              type="button"
+              aria-pressed={on}
+              key={m}
+              disabled={!on && full}
+              onClick={() =>
+                onChange(on ? value.filter((v) => v !== m) : [...value, m])
+              }
+            >
+              {m}
+            </button>
+          );
+        })}
+        {adding ? (
+          <input
+            className="chip-input"
+            autoFocus
+            aria-label={`${label} 직접 입력`}
+            value={draft}
+            maxLength={12}
+            placeholder="직접 입력"
+            onChange={(e) => setDraft(e.target.value)}
+            onBlur={add}
+            onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing) return;
+              if (e.key === "Enter") {
+                e.preventDefault();
+                add();
+              } else if (e.key === "Escape") {
+                setDraft("");
+                setAdding(false);
+              }
+            }}
+          />
+        ) : (
+          <button
+            type="button"
+            className="chip-add"
+            aria-label={`${label} 직접 입력해서 추가`}
+            disabled={full}
+            onClick={() => setAdding(true)}
+          >
+            +
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
 export function MoodPicker({
   value,
   onChange,
   label = "어떤 기분을 느꼈어?",
 }: {
-  value: string;
-  onChange: (v: string) => void;
+  value: string[];
+  onChange: (v: string[]) => void;
   label?: string;
 }) {
   return (
-    <div className="field">
-      <span className="field-label">{label}</span>
-      <div className="mood-chips" role="radiogroup" aria-label={label}>
-        {MOODS.map((m) => (
-          <button
-            type="button"
-            role="radio"
-            aria-checked={value === m}
-            key={m}
-            onClick={() => onChange(m)}
-          >
-            {m}
-          </button>
-        ))}
-      </div>
-    </div>
+    <ChipPicker
+      label={label}
+      presets={MOODS}
+      value={value}
+      onChange={onChange}
+      max={5}
+    />
   );
 }
-// 역량 칩 ("무엇을 배운 것 같아?"): 선택 사항, 최대 3개. 서버 SKILLS와 같은 목록
+// 역량 칩 ("무엇을 배운 것 같아?"): 선택 사항, 최대 5개
 export const SKILLS = [
   "문제 해결 능력",
   "협업 능력",
@@ -280,29 +358,13 @@ export function SkillPicker({
   label?: string;
 }) {
   return (
-    <div className="field">
-      <span className="field-label">
-        {label} <small>(3개까지)</small>
-      </span>
-      <div className="mood-chips" role="group" aria-label={label}>
-        {SKILLS.map((m) => {
-          const on = value.includes(m);
-          return (
-            <button
-              type="button"
-              aria-pressed={on}
-              key={m}
-              disabled={!on && value.length >= 3}
-              onClick={() =>
-                onChange(on ? value.filter((v) => v !== m) : [...value, m])
-              }
-            >
-              {m}
-            </button>
-          );
-        })}
-      </div>
-    </div>
+    <ChipPicker
+      label={label}
+      presets={SKILLS}
+      value={value}
+      onChange={onChange}
+      max={5}
+    />
   );
 }
 export function Sheet({
