@@ -28,7 +28,13 @@ import {
   dateLabel,
   AiConsentHost,
 } from "./ui";
-import { SourceExtras, Inbox, HumanChat, Invitations } from "./community";
+import {
+  SourceExtras,
+  Inbox,
+  HumanChat,
+  Invitations,
+  RecordCard,
+} from "./community";
 import {
   Preferences,
   Safety,
@@ -949,37 +955,85 @@ function Detail({
   );
 }
 
-function Messages({ user, recordId }: { user: User; recordId?: string }) {
+type Post = Source & { reflectionDone?: boolean };
+// 꾸로 채팅: /messages = 전체, ?project=<tagId> = 프로젝트별, ?record=<id> = 그 기록이 속한 채팅에서 기록 카드와 질문을 다시 연다
+function Messages({
+  user,
+  recordId,
+  projectId,
+}: {
+  user: User;
+  recordId?: string;
+  projectId?: string;
+}) {
+  const [post, setPost] = useState<Post>();
+  const [failure, setFailure] = useState("");
+  useEffect(() => {
+    if (recordId)
+      api<{ record: Post }>(`/records/${recordId}`)
+        .then((r) => setPost(r.record))
+        .catch((e) => setFailure(e.message));
+  }, [recordId]);
+  if (recordId && !post)
+    return (
+      <>
+        <Header title="꾸로" back="/inbox" />
+        <main className="page-content messages">
+          {failure ? <ErrorBox message={failure} /> : <Loading />}
+        </main>
+      </>
+    );
+  return (
+    <KkuroChat
+      user={user}
+      post={post}
+      projectId={post ? post.tagIds?.[0] : projectId}
+    />
+  );
+}
+
+function KkuroChat({
+  user,
+  post,
+  projectId,
+}: {
+  user: User;
+  post?: Post;
+  projectId?: string;
+}) {
+  const chatId = projectId
+    ? `kkuro-${user.id}:${projectId}`
+    : `kkuro-${user.id}`;
   const {
     data,
     error,
     setData: setReflections,
   } = useLoad<any>("/me/reflections");
   const { data: messages, setData: setMessages } = useLoad<any>(
-    `/conversations/kkuro-${user.id}/messages?limit=100`,
+    `/conversations/${chatId}/messages?limit=100`,
   );
-  const [editingAnswer, setEditingAnswer] = useState<any>();
-  const [editedText, setEditedText] = useState("");
   const [older, setOlder] = useState<any[]>([]);
   const [cursor, setCursor] = useState<string | null | undefined>();
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState("");
   const [actionError, setActionError] = useState("");
-  const [post, setPost] = useState<Source>();
-  useEffect(() => {
-    if (recordId)
-      api<{ record: Source }>(`/records/${recordId}`)
-        .then((r) => setPost(r.record))
-        .catch(() => {});
-  }, [recordId]);
   const [key, setKey] = useState(crypto.randomUUID());
-  // 가장 최근 회고를 3개 질문까지 마쳤고 하루 안이면 응원 장면 (포즈 C)
-  const last = data?.sessions?.[0];
+  // 이 채팅(프로젝트)의 세션만, 기록으로 들어왔으면 그 기록의 세션만
+  const mine = (data?.sessions ?? []).filter(
+    (s: any) =>
+      (s.tagId ?? undefined) === projectId && (!post || s.recordId === post.id),
+  );
+  const active = mine.find((s: any) => s.status === "active");
+  // 마지막 질문까지 마쳤고 하루 안이면 응원 장면 (포즈 C)
   const done =
-    last?.status === "completed" &&
-    last.questionIndex >= 3 &&
-    Date.now() - Date.parse(last.updatedAt) < 86400000;
+    post?.reflectionDone ||
+    mine.some(
+      (s: any) =>
+        s.status === "completed" &&
+        s.questionIndex >= 3 &&
+        Date.now() - Date.parse(s.updatedAt) < 86400000,
+    );
   useEffect(() => {
     const tick = () => {
       if (document.visibilityState === "visible")
@@ -991,37 +1045,47 @@ function Messages({ user, recordId }: { user: User; recordId?: string }) {
       clearInterval(timer);
       window.removeEventListener("focus", tick);
     };
-  }, [user.id]);
+  }, [chatId]);
   useEffect(() => {
     const latest = messages?.items[0];
     if (latest)
-      void api(`/conversations/kkuro-${user.id}/read`, "PUT", {
+      void api(`/conversations/${chatId}/read`, "PUT", {
         lastReadMessageId: latest.id,
       }).catch(() => {});
-  }, [messages?.items[0]?.id, user.id]);
+  }, [messages?.items[0]?.id, chatId]);
   useEffect(() => {
     scrollTo(0, document.body.scrollHeight);
   }, [messages?.items[0]?.id, pending]);
-  const active = data?.sessions.find(
-    (s: any) => s.status === "active" && (!recordId || s.recordId === recordId),
-  );
+  // '이 기록 돌아보기'로 들어오면 빠져나왔던 세션을 다시 연다 (이미 끝난 기록은 다시 묻지 않는다)
+  useEffect(() => {
+    if (post && !post.reflectionDone) void start();
+  }, [post?.id]);
   async function refresh() {
     const [reflections, conversation] = await Promise.all([
       api("/me/reflections"),
-      api(`/conversations/kkuro-${user.id}/messages?limit=100`),
+      api(`/conversations/${chatId}/messages?limit=100`),
     ]);
     setReflections(reflections);
     setMessages(conversation);
   }
-  async function start(mode: "manual" | "ai" = "manual", promptId?: string) {
+  async function start(promptId?: string) {
     setBusy(true);
     setActionError("");
     try {
-      await api("/reflection-sessions", "POST", {
-        ...(recordId ? { recordId } : {}),
-        mode,
+      const r = await api("/reflection-sessions", "POST", {
+        ...(post ? { recordId: post.id } : {}),
+        mode: "manual",
         ...(promptId ? { promptId } : {}),
       });
+      // 꾸로의 질문에서 답하러 온 세션이 다른 프로젝트 채팅에 있으면 그리로 간다
+      if (r.conversationId !== chatId) {
+        go(
+          r.session.tagId
+            ? `/messages?project=${r.session.tagId}`
+            : "/messages",
+        );
+        return;
+      }
       await refresh();
     } catch (e) {
       setActionError((e as Error).message);
@@ -1049,7 +1113,7 @@ function Messages({ user, recordId }: { user: User; recordId?: string }) {
       setBusy(false);
     }
   }
-  async function finish() {
+  async function exit() {
     setBusy(true);
     try {
       await api(`/reflection-sessions/${active.id}`, "PATCH", {
@@ -1064,7 +1128,7 @@ function Messages({ user, recordId }: { user: User; recordId?: string }) {
   }
   return (
     <>
-      <Header title="꾸로" back="/inbox">
+      <Header title={messages?.conversation.title ?? "꾸로"} back="/inbox">
         <LabeledIcon
           icon="mail"
           label="성장 편지"
@@ -1093,7 +1157,7 @@ function Messages({ user, recordId }: { user: User; recordId?: string }) {
             onClick={async () => {
               try {
                 const r = await api(
-                  `/conversations/kkuro-${user.id}/messages?cursor=${encodeURIComponent(cursor ?? messages.nextCursor)}`,
+                  `/conversations/${chatId}/messages?cursor=${encodeURIComponent(cursor ?? messages.nextCursor)}`,
                 );
                 setOlder([...older, ...r.items]);
                 setCursor(r.nextCursor);
@@ -1105,57 +1169,7 @@ function Messages({ user, recordId }: { user: User; recordId?: string }) {
             이전 대화 더 보기
           </Button>
         )}
-        {editingAnswer && (
-          <form
-            className="stack-form"
-            onSubmit={async (e) => {
-              e.preventDefault();
-              try {
-                await api(
-                  `/reflection-answers/${editingAnswer.answerId}`,
-                  "PATCH",
-                  { text: editedText },
-                );
-                setEditingAnswer(undefined);
-                setOlder([]);
-                setCursor(undefined);
-                await refresh();
-              } catch (e) {
-                setActionError((e as Error).message);
-              }
-            }}
-          >
-            <label>
-              회고 답변 고치기
-              <textarea
-                value={editedText}
-                onChange={(e) => setEditedText(e.target.value)}
-                maxLength={5000}
-                required
-              />
-            </label>
-            <Button type="submit">수정한 답변 저장</Button>
-            <button
-              type="button"
-              className="text-button"
-              onClick={() => setEditingAnswer(undefined)}
-            >
-              수정 취소
-            </button>
-          </form>
-        )}
         <div className="message-list thread">
-          {post && (
-            <div className="story-reply">
-              {post.assets?.[0] && (
-                <img src={post.assets[0].url} alt={sourceTitle(post)} />
-              )}
-              <span>
-                {post.tags?.[0] && <small>#{post.tags[0].name}</small>}
-                <strong>{sourceTitle(post)}</strong>
-              </span>
-            </div>
-          )}
           {[
             ...new Map(
               [...(messages?.items ?? []), ...older].map((m) => [m.id, m]),
@@ -1181,7 +1195,7 @@ function Messages({ user, recordId }: { user: User; recordId?: string }) {
                     className="reply-chip"
                     aria-label="질문에 답하기"
                     disabled={busy}
-                    onClick={() => start("manual", m.promptId)}
+                    onClick={() => start(m.promptId)}
                   >
                     <Icon name="arrow" size={18} />
                   </button>
@@ -1198,39 +1212,6 @@ function Messages({ user, recordId }: { user: User; recordId?: string }) {
                       )[m.promptStatus]
                     }
                   </small>
-                )}
-                {m.answerId && !m.cancelled && (
-                  <div className="message-tools">
-                    <button
-                      className="icon-button"
-                      aria-label="답변 수정"
-                      onClick={() => {
-                        setEditingAnswer(m);
-                        setEditedText(m.text);
-                      }}
-                    >
-                      <Icon name="edit" size={16} />
-                    </button>
-                    <button
-                      className="icon-button"
-                      aria-label="답변 삭제"
-                      onClick={async () => {
-                        try {
-                          await api(
-                            `/reflection-answers/${m.answerId}`,
-                            "DELETE",
-                          );
-                          setOlder([]);
-                          setCursor(undefined);
-                          await refresh();
-                        } catch (e) {
-                          setActionError((e as Error).message);
-                        }
-                      }}
-                    >
-                      <Icon name="trash" size={16} />
-                    </button>
-                  </div>
                 )}
                 {m.skipped && <small>건너뛴 질문</small>}
               </div>
@@ -1252,26 +1233,22 @@ function Messages({ user, recordId }: { user: User; recordId?: string }) {
         </div>
         {active ? (
           <div className="chat-next">
+            {active.recordId && <RecordCard recordId={active.recordId} />}
             <div className="current-question">
               <div className="session-tools">
                 <button
                   className="text-button"
-                  aria-label="오늘은 여기까지 할래"
-                  onClick={finish}
+                  aria-label="회고에서 빠져나오기"
+                  onClick={exit}
                   disabled={busy}
                 >
-                  여기까지 할래
+                  빠져나오기
                 </button>
               </div>
               <div className="q-row">
                 <img className="q-pose" src="/design/kkuro-pose-b.svg" alt="" />
                 <div>
-                  <span>
-                    {active.questionSource === "ai"
-                      ? "AI가 만든 회고 질문"
-                      : "지금 돌아보는 질문"}{" "}
-                    · {active.questionIndex + 1}/3
-                  </span>
+                  <span>지금 돌아보는 질문 · {active.questionIndex + 1}/3</span>
                   <p>{active.question?.text}</p>
                 </div>
               </div>
@@ -1310,53 +1287,22 @@ function Messages({ user, recordId }: { user: User; recordId?: string }) {
                 <img src="/design/kkuro-pose-c.svg" alt="" />
                 <strong>질문에 모두 답했어</strong>
                 <small>
-                  나눈 이야기는 '내 기록'에 저장돼. 다음에도 기억에 남는 순간이
-                  생기면 기록을 남겨줘.
+                  마무리 인사는 그 기록의 댓글로 남겼어. 다음에도 기억에 남는
+                  순간이 생기면 기록을 남겨줘.
                 </small>
               </div>
             )}
-            {recordId && data?.aiAvailable && (
-              <p className="helper">
-                'AI 질문으로 돌아보기'를 고르면 이 기록의 글과 활동일이 AI에
-                전송돼요. 보내고 싶지 않다면 '이 기록 돌아보기'를 고르세요.
-              </p>
-            )}
-            <div className="chips">
-              {data?.sessions
-                .filter(
-                  (s: any) => s.status === "completed" && s.questionIndex < 3,
-                )
-                .map((s: any) => (
-                  <button
-                    className="chip"
-                    key={s.id}
-                    onClick={async () => {
-                      try {
-                        await api(`/reflection-sessions/${s.id}`, "PATCH", {
-                          action: "resume",
-                        });
-                        await refresh();
-                      } catch (e) {
-                        setActionError((e as Error).message);
-                      }
-                    }}
-                  >
-                    멈춘 회고 이어 하기 · {s.createdAt.slice(0, 10)}
-                  </button>
-                ))}
-              {recordId && data?.aiAvailable && (
+            {post && !done && (
+              <div className="chips">
                 <button
                   className="chip"
-                  onClick={() => start("ai")}
+                  onClick={() => start()}
                   disabled={busy}
                 >
-                  {busy ? "질문을 준비하고 있어요" : "AI 질문으로 돌아보기"}
+                  이 기록 돌아보기
                 </button>
-              )}
-              <button className="chip" onClick={() => start()} disabled={busy}>
-                {recordId ? "이 기록 돌아보기" : "새로운 회고 시작하기"}
-              </button>
-            </div>
+              </div>
+            )}
             <form
               className="dm-composer"
               onSubmit={async (e) => {
@@ -1367,11 +1313,10 @@ function Messages({ user, recordId }: { user: User; recordId?: string }) {
                 setText("");
                 setPending(sent);
                 try {
-                  await api(
-                    `/conversations/kkuro-${user.id}/messages`,
-                    "POST",
-                    { text: sent, clientMessageId: key },
-                  );
+                  await api(`/conversations/${chatId}/messages`, "POST", {
+                    text: sent,
+                    clientMessageId: key,
+                  });
                   setKey(crypto.randomUUID());
                   await refresh();
                 } catch (e) {
@@ -1592,8 +1537,10 @@ function App() {
   else if (pathname === "/messages")
     screen = (
       <Messages
+        key={query}
         user={user}
         recordId={new URLSearchParams(query).get("record") ?? undefined}
+        projectId={new URLSearchParams(query).get("project") ?? undefined}
       />
     );
   else if (pathname === "/inbox") screen = <Inbox />;

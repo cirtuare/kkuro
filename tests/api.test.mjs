@@ -453,7 +453,7 @@ test("concurrent AI starts do not double charge and changed records cannot recei
   finish(["질문 하나?", "질문 둘?", "질문 셋?"]);
   assert.equal((await pending).json().error.code, "RECORD_CHANGED");
   const loaded = await call("GET", "/me/reflections", undefined, alice.cookie);
-  assert.equal(loaded.json().sessions.length, 0);
+  assert.equal(loaded.json().sessions.length, 1); // 기록 저장 때 자동으로 시작된 직접 회고 하나뿐
 });
 
 test("AI outages consume an attempt, create no partial session, and keep manual reflection working", async (t) => {
@@ -500,7 +500,7 @@ test("AI outages consume an attempt, create no partial session, and keep manual 
   assert.equal(
     (await call("GET", "/me/reflections", undefined, alice.cookie)).json()
       .sessions.length,
-    0,
+    1, // 자동 시작된 직접 회고뿐 (AI 세션은 없음)
   );
   assert.equal(
     (

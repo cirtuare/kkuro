@@ -3544,3 +3544,13 @@ strong {
   background: none;
   color: var(--muted);
 }
+
+/* chat */
+button.story-reply {
+  width: 100%;
+  border: 0;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
