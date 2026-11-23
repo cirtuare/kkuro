@@ -11,15 +11,6 @@ import {
   url,
 } from "./validation.mjs";
 
-// 역량 칩 ("무엇을 배운 것 같아?"): src/ui.tsx SKILLS와 같은 목록
-export const SKILLS = [
-  "문제 해결 능력",
-  "협업 능력",
-  "의사소통 능력",
-  "창의적 사고",
-  "자기 관리",
-  "끈기",
-];
 export function domain(store) {
   const { db } = store;
   const find = (key, kind) => {
@@ -187,8 +178,8 @@ export function domain(store) {
       return key;
     });
   }
-  function tags(keys, user) {
-    return ids(keys, "태그", 10).map((key) => {
+  function tags(keys, user, existing, max = 10) {
+    return ids(keys, "태그", max).map((key) => {
       const t =
         db
           .prepare("SELECT * FROM tags WHERE id=? AND ownerId=?")
@@ -199,6 +190,9 @@ export function domain(store) {
           ? db.prepare("SELECT * FROM tags WHERE id=?").get(key)
           : null);
       if (!t) fail(422, "INVALID_TAG", "내가 만든 태그를 선택해주세요.");
+      // 종료된 프로젝트는 새로 붙일 수 없다 (이미 붙은 기록은 그대로)
+      if (t.endedAt && !existing?.tagIds?.includes(key))
+        fail(409, "PROJECT_ENDED", "이미 끝난 프로젝트예요.");
       return key;
     });
   }
@@ -219,22 +213,42 @@ export function domain(store) {
     if (create || body.caption !== undefined)
       patch.caption = string(body.caption ?? "", "이야기", 5000);
     if (create || body.tagIds !== undefined)
-      patch.tagIds = tags(body.tagIds ?? [], user);
+      patch.tagIds = tags(
+        body.tagIds ?? [],
+        user,
+        existing,
+        kind === "record" ? 1 : 10,
+      );
     if (create || body.activityDate !== undefined)
       patch.activityDate = date(body.activityDate);
-    if (kind === "record" && (create || body.mood !== undefined))
-      patch.mood = body.mood
-        ? choice(body.mood, Object.keys(MOODS), "감정")
-        : "";
-    if (kind === "record" && (create || body.skills !== undefined)) {
-      const skills = body.skills ?? [];
-      if (!Array.isArray(skills) || new Set(skills).size > 3)
-        fail(422, "INVALID_INPUT", "역량은 3개까지 고를 수 있어요.");
-      patch.skills = [...new Set(skills)].map((v) => choice(v, SKILLS, "역량"));
+    if (kind === "record") {
+      // 직접 입력 가능한 칩. 예전 클라이언트의 mood 한 개도 moods로 받아준다.
+      const chips = (v, name, min, max) => {
+        if (!Array.isArray(v))
+          fail(422, "INVALID_INPUT", `${name}을(를) 확인해주세요.`);
+        const out = [...new Set(v.map((s) => string(s, name, 12, 1)))];
+        if (out.length < min || out.length > max)
+          fail(
+            422,
+            "INVALID_INPUT",
+            `${name}은(는) ${min}~${max}개로 골라주세요.`,
+          );
+        return out;
+      };
+      const moods =
+        body.moods ??
+        (typeof body.mood === "string" && body.mood ? [body.mood] : undefined);
+      if (create || moods !== undefined) {
+        patch.moods = chips(moods ?? [], "기분", 1, 5);
+        patch.mood = patch.moods[0];
+      }
+      if (create || body.skills !== undefined)
+        patch.skills = chips(body.skills ?? [], "역량", 0, 5);
     }
-    if (create || body.visibility !== undefined)
+    // 기록의 공개 범위는 서버가 친구 태그로 정한다 (클라이언트 값은 무시)
+    if (kind === "record" ? create : create || body.visibility !== undefined)
       patch.visibility = choice(
-        body.visibility ?? "private",
+        kind === "record" ? "private" : (body.visibility ?? "private"),
         ["private", "participants"],
         "공개 범위",
       );
@@ -287,6 +301,9 @@ export function domain(store) {
         : {}),
       ...(user && readable(d, user)
         ? { evidenceId: viewerEvidence(d, user) }
+        : {}),
+      ...(d.kind === "record"
+        ? { moods: d.moods ?? (d.mood ? [d.mood] : []) }
         : {}),
       authorId: d.ownerId,
       author,
@@ -399,7 +416,7 @@ export function domain(store) {
         questionSource: generated ? "ai" : "manual",
         ...(generated
           ? { questions: generated.questions, aiModel: generated.model }
-          : record?.mood
+          : record?.mood && MOODS[record.mood]
             ? { questions: [MOODS[record.mood], ...questionTexts.slice(1)] }
             : {}),
       });

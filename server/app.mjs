@@ -778,19 +778,12 @@ export async function createApp(options = {}) {
     });
     api("POST", `/${plural}`, (req, reply) => {
       const item = store.transaction(() => {
-        // 프로젝트 친구가 정해진 태그면 공개 범위 기본값을 '함께한 친구'로 하고 그 친구들을 초대한다
-        const friends =
-          kind === "record"
-            ? collab.tagFriendIds(req.user, req.body?.tagIds)
-            : [];
-        const body = friends.length
-          ? { visibility: "participants", ...req.body }
-          : req.body;
         const item = d.withEvidence(
-          store.insert(kind, req.user, d.sourceInput(body, req.user, kind)),
+          store.insert(kind, req.user, d.sourceInput(req.body, req.user, kind)),
           req.user,
         );
-        collab.inviteAll([item], friends, req.user);
+        if (kind === "record" && req.body.friendIds !== undefined)
+          collab.tagFriends(item, req.body.friendIds, req.user);
         if (kind === "record")
           jobs.recordPrompt({
             eventId: item.id,
@@ -798,7 +791,7 @@ export async function createApp(options = {}) {
             recordId: item.id,
             recipientUserId: req.user.id,
           });
-        return item;
+        return store.get(item.id);
       });
       reply.code(201);
       return { [kind]: d.sourceView(item, req.user) };
@@ -812,7 +805,9 @@ export async function createApp(options = {}) {
           req.user,
         );
         jobs.cleanupUploads(existing.uploadIds, req.user);
-        return d.sourceView(updated, req.user);
+        if (kind === "record" && req.body.friendIds !== undefined)
+          collab.tagFriends(updated, req.body.friendIds, req.user);
+        return d.sourceView(store.get(updated.id), req.user);
       }),
     }));
     api("DELETE", `/${plural}/:id`, (req, reply) => {

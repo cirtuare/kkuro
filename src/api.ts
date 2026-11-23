@@ -91,6 +91,10 @@ export type Source = {
   evidenceId: string;
   caption?: string;
   mood?: string;
+  moods?: string[];
+  skills?: string[];
+  reflectionDone?: boolean;
+  participants?: { id: string; nickname: string }[];
   text?: string;
   title?: string;
   url?: string;

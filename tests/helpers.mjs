@@ -126,7 +126,7 @@ export async function setup(t, options = {}) {
       result: await call("POST", `/uploads/${uploadId}/complete`, {}, u.cookie),
     };
   }
-  async function record(u, extra = {}) {
+  async function record(u, { visibility, ...extra } = {}) {
     const upload = await photo(u);
     assert.equal(upload.result.json().status, "ready");
     const r = await call(
@@ -136,13 +136,24 @@ export async function setup(t, options = {}) {
         uploadIds: [upload.id],
         caption: "처음의 기록",
         activityDate: "2026-11-05",
-        visibility: "private",
+        moods: ["뿌듯해요"],
         ...extra,
       },
       u.cookie,
     );
     assert.equal(r.statusCode, 201, r.body);
-    return r.json().record;
+    // 서버는 body의 visibility를 무시한다. 협업 테스트를 위해 별도 경로로 공개 범위만 바꿔준다.
+    if (visibility === "participants")
+      await call(
+        "PATCH",
+        `/records/${r.json().record.id}/visibility`,
+        { visibility },
+        u.cookie,
+      );
+    return {
+      ...r.json().record,
+      ...(visibility === "participants" ? { visibility } : {}),
+    };
   }
   return { app, call, user, photo, record };
 }

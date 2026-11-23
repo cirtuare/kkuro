@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { now } from "./store.mjs";
 import { withAiBudget } from "./ai-budget.mjs";
 import { fail, string, ids, choice, page, uuid } from "./validation.mjs";
@@ -356,64 +357,49 @@ export function community(store, d, ai) {
       for (const r of records)
         for (const key of keys) invite(r, key, user, notified);
     }
-    // 프로젝트 친구: 태그별로 미리 정해 두면 그 태그로 남긴 내 기록에 자동으로 초대한다.
-    // ponytail: 목록에서 빼도 이미 보낸 초대는 그대로 둔다 (취소가 필요하면 그때 collab를 정리)
-    const friendKey = (ownerId, tagId) => `tagfriends:${ownerId}:${tagId}`;
-    const reachable = (key, user) =>
-      d.activeUser(key) && !d.blocked(key, user.id);
-    // 기록에 달린 태그들의 친구 (중복 없이, 지금 연결할 수 없는 사람은 뺀다)
-    const tagFriendIds = (user, tagIds) => [
-      ...new Set(
-        (Array.isArray(tagIds) ? tagIds : [])
-          .flatMap((t) => store.get(friendKey(user.id, t))?.userIds ?? [])
-          .filter((key) => reachable(key, user)),
-      ),
-    ];
-    function ownTag(req) {
-      const tag = db
-        .prepare("SELECT id FROM tags WHERE id=? AND ownerId=?")
-        .get(req.params.tagId, req.user.id);
-      if (!tag) fail(404, "NOT_FOUND", "프로젝트를 찾을 수 없어요.");
-      return tag;
-    }
-    const friendsView = (user, tagId) => ({
-      friends: tagFriendIds(user, [tagId]).map((key) => {
-        const p = d.publicProfile(key);
-        return {
-          id: p.id,
-          nickname: p.nickname,
-          handle: p.handle,
-          profileImageUrl: p.profileImageUrl,
-        };
-      }),
-    });
-    api("GET", "/me/projects/:tagId/friends", (req) =>
-      friendsView(req.user, ownTag(req).id),
-    );
-    // 저장하면 새로 들어온 친구만 이 태그가 달린 내 기록 모두에 초대한다
-    api("PUT", "/me/projects/:tagId/friends", (req) =>
-      store.transaction(() => {
-        const tag = ownTag(req);
-        const userIds = ids(req.body?.userIds, "함께하는 친구", 20);
-        for (const key of userIds) userExists(key, req.user);
-        const key = friendKey(req.user.id, tag.id);
-        const before = store.get(key)?.userIds ?? [];
-        put("tag_friends", key, req.user, { tagId: tag.id, userIds });
-        inviteAll(
-          store
-            .list("record")
-            .filter(
-              (r) =>
-                r.ownerId === req.user.id &&
-                !r.deletedAt &&
-                (r.tagIds ?? []).includes(tag.id),
-            ),
-          userIds.filter((u) => !before.includes(u)),
-          req.user,
+    // 기록의 친구 태그 (인스타 태그처럼): 목록으로 전체 교체한다.
+    // 새 친구는 바로 수락된 참여 + DM에 기록 카드, 빠진 친구는 해제. 공개 범위는 친구 유무로 정해진다.
+    function tagFriends(record, keys, user) {
+      keys = ids(keys, "함께한 친구", 20);
+      const rows = store
+        .list("collaboration")
+        .filter((c) => c.recordId === record.id);
+      const active = (c) => ["pending", "accepted"].includes(c.status);
+      const had = new Set(rows.filter(active).map((c) => c.userId));
+      // 이미 태그된 친구는 그대로 두고, 새로 태그하는 사람만 확인한다
+      for (const key of keys) if (!had.has(key)) userExists(key, user);
+      store.save(
+        record,
+        { visibility: keys.length ? "participants" : "private" },
+        { bump: false },
+      );
+      for (const c of rows)
+        if (active(c) && !keys.includes(c.userId))
+          store.save(c, { status: "left", leftAt: now() }, { bump: false });
+      for (const key of keys.filter((k) => !had.has(k))) {
+        put(
+          "collaboration",
+          `collab:${record.id}:${key}`,
+          { id: key },
+          {
+            recordId: record.id,
+            userId: key,
+            inviterId: user.id,
+            status: "accepted",
+            requestedAt: now(),
+            acceptedAt: now(),
+            leftAt: null,
+          },
         );
-        return friendsView(req.user, tag.id);
-      }),
-    );
+        send(
+          user,
+          start(user, key).id,
+          { text: "기록에 태그했어요.", clientMessageId: randomUUID() },
+          jobs,
+          record.id,
+        );
+      }
+    }
     // 내가 초대했거나 나를 초대한 적 있는 사람 (이름 검색 없이 다시 찾기)
     api("GET", "/me/collaborators", (req) => {
       const seen = new Map();
@@ -784,7 +770,7 @@ export function community(store, d, ai) {
         req.query,
       ),
     );
-    return { tagFriendIds, inviteAll };
+    return { tagFriends };
   }
   return { install, conversation, messages, detail, put, send };
 }

@@ -35,7 +35,7 @@ test("identity proof, cookie flags, CSRF and private files", async (t) => {
     (
       await call(
         "PATCH",
-        `/records/${source.id}`,
+        `/records/${source.id}/visibility`,
         { visibility: "school" },
         alice.cookie,
       )
@@ -50,7 +50,7 @@ test("identity proof, cookie flags, CSRF and private files", async (t) => {
         {
           uploadIds: source.uploadIds,
           activityDate: source.activityDate,
-          visibility: "school",
+          moods: [],
         },
         alice.cookie,
       )
@@ -554,8 +554,8 @@ test("search filters by visibility and rejects unknown values", async (t) => {
     closed = await record(alice);
   const patched = await call(
     "PATCH",
-    `/records/${open.id}`,
-    { visibility: "participants", version: open.version },
+    `/records/${open.id}/visibility`,
+    { visibility: "participants" },
     alice.cookie,
   );
   assert.equal(patched.statusCode, 200, patched.body);
@@ -633,25 +633,25 @@ test("AI paths need explicit consent that can be revoked; manual paths never do"
     422,
   );
 });
-test("mood chip: only known moods, kept on update, and seeds the first manual question", async (t) => {
+test("mood chips: free input up to 5, first one seeds the preset question, custom moods use the default question", async (t) => {
   const { call, user, record } = await setup(t);
   const alice = await user("alice");
   const source = await record(alice);
-  const make = (mood) =>
+  const make = (moods) =>
     call(
       "POST",
       "/records",
-      {
-        uploadIds: source.uploadIds,
-        activityDate: source.activityDate,
-        mood,
-      },
+      { uploadIds: source.uploadIds, activityDate: source.activityDate, moods },
       alice.cookie,
     );
-  assert.equal((await make("신남")).statusCode, 422);
-  const ok = await make("뿌듯해요");
+  assert.equal((await make(undefined)).statusCode, 422);
+  assert.equal((await make([])).statusCode, 422);
+  assert.equal((await make(["가나다라마바사아자차카타파"])).statusCode, 422);
+  assert.equal((await make(["a", "b", "c", "d", "e", "f"])).statusCode, 422);
+  const ok = await make(["뿌듯해요", " 신남 ", "신남"]);
   assert.equal(ok.statusCode, 201, ok.body);
   const rec = ok.json().record;
+  assert.deepEqual(rec.moods, ["뿌듯해요", "신남"]);
   assert.equal(rec.mood, "뿌듯해요");
   const start = (
     await call(
@@ -662,12 +662,13 @@ test("mood chip: only known moods, kept on update, and seeds the first manual qu
     )
   ).json();
   assert.match(start.question.text, /뿌듯했구나/);
-  // 감정 없는 기록은 이전처럼 기본 첫 질문
+  // 프리셋이 아닌 첫 기분은 기본 첫 질문
+  const custom = (await make(["신남"])).json().record;
   const plain = (
     await call(
       "POST",
       "/reflection-sessions",
-      { recordId: source.id },
+      { recordId: custom.id },
       alice.cookie,
     )
   ).json();

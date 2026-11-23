@@ -375,7 +375,11 @@ test("removing a source deletes unused files but preserves files attached to ano
     await call(
       "POST",
       "/records",
-      { uploadIds: r.uploadIds, activityDate: r.activityDate },
+      {
+        uploadIds: r.uploadIds,
+        activityDate: r.activityDate,
+        moods: ["신남"],
+      },
       alice.cookie,
     ),
     201,
@@ -407,7 +411,11 @@ test("removing a source deletes unused files but preserves files attached to ano
       await call(
         "POST",
         "/records",
-        { uploadIds: r.uploadIds, activityDate: r.activityDate },
+        {
+          uploadIds: r.uploadIds,
+          activityDate: r.activityDate,
+          moods: ["신남"],
+        },
         alice.cookie,
       )
     ).statusCode,
