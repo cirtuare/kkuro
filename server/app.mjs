@@ -778,10 +778,19 @@ export async function createApp(options = {}) {
     });
     api("POST", `/${plural}`, (req, reply) => {
       const item = store.transaction(() => {
+        // 프로젝트 친구가 정해진 태그면 공개 범위 기본값을 '함께한 친구'로 하고 그 친구들을 초대한다
+        const friends =
+          kind === "record"
+            ? collab.tagFriendIds(req.user, req.body?.tagIds)
+            : [];
+        const body = friends.length
+          ? { visibility: "participants", ...req.body }
+          : req.body;
         const item = d.withEvidence(
-          store.insert(kind, req.user, d.sourceInput(req.body, req.user, kind)),
+          store.insert(kind, req.user, d.sourceInput(body, req.user, kind)),
           req.user,
         );
+        collab.inviteAll([item], friends, req.user);
         if (kind === "record")
           jobs.recordPrompt({
             eventId: item.id,
@@ -844,7 +853,7 @@ export async function createApp(options = {}) {
       true,
     );
   });
-  social.install(api, jobs, sourceList);
+  const collab = social.install(api, jobs, sourceList);
   jobs.install(api, internal);
   api("POST", "/link-previews", (req) => linkPreview(req.body.url));
   api("POST", "/reflection-sessions", async (req, reply) => {

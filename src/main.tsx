@@ -429,6 +429,29 @@ function SourceForm({
   });
   const [tagName, setTagName] = useState("");
   const [visibility, setVisibility] = useState("private");
+  // 프로젝트 친구가 정해진 태그를 고르면 새 기록은 '함께한 친구'가 기본이다 (서버가 자동으로 초대)
+  const [tagFriends, setTagFriends] = useState<{ id: string; count: number }[]>(
+    [],
+  );
+  useEffect(() => {
+    if (kind !== "record" || sourceId) return;
+    let live = true;
+    Promise.all(
+      tagIds.map((id) =>
+        api(`/me/projects/${id}/friends`)
+          .then((r) => ({ id, count: r.friends.length }))
+          .catch(() => ({ id, count: 0 })),
+      ),
+    ).then((list) => {
+      if (!live) return;
+      const withFriends = list.filter((x) => x.count);
+      setTagFriends(withFriends);
+      if (withFriends.length) setVisibility("participants");
+    });
+    return () => {
+      live = false;
+    };
+  }, [tagIds, kind, sourceId]);
   const [mood, setMood] = useState(() => {
     const m = new URLSearchParams(location.search).get("mood") ?? "";
     return MOODS.includes(m) ? m : "";
@@ -747,6 +770,19 @@ function SourceForm({
                 ? "나만 볼 수 있어요."
                 : "내가 초대해서 수락한 친구도 볼 수 있어요. 그 밖의 사람에게는 보이지 않아요."}
             </p>
+            {!!tagFriends.length && (
+              <p className="helper">
+                {tagFriends
+                  .map(
+                    (f) =>
+                      `#${tags?.items.find((t) => t.id === f.id)?.name ?? "프로젝트"} 친구 ${f.count}명`,
+                  )
+                  .join(", ")}
+                {visibility === "participants"
+                  ? "에게 자동으로 공개돼요."
+                  : "에게 초대가 가지만 '나만 보기'라 아직 볼 수 없어요."}
+              </p>
+            )}
           </div>
           {kind === "artifact" && link && (
             <>

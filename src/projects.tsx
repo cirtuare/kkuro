@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { api } from "./api";
+import { UserSearch } from "./community";
 import {
   Button,
   ErrorBox,
@@ -260,6 +261,54 @@ function publicVersion(p: any, share: any) {
     moods,
   };
 }
+// 함께하는 친구: 이 태그로 남긴 기록에 자동으로 초대할 친구 (빼도 이미 보낸 초대는 남는다)
+function ProjectFriends({ tagId }: { tagId: string }) {
+  const { data, error, reload } = useLoad<{ friends: any[] }>(
+    `/me/projects/${tagId}/friends`,
+  );
+  const [failure, setFailure] = useState("");
+  const friends = data?.friends ?? [];
+  async function save(userIds: string[]) {
+    setFailure("");
+    await api(`/me/projects/${tagId}/friends`, "PUT", { userIds });
+    reload();
+  }
+  return (
+    <section className="project-card static project-friends">
+      <h2>함께하는 친구</h2>
+      <p className="helper">
+        이 프로젝트 태그로 남긴 기록은 여기 친구들에게 자동으로 공개돼요. 친구가
+        수락하면 볼 수 있어요.
+      </p>
+      <ErrorBox message={error || failure} />
+      {!!friends.length && (
+        <div className="chips wrap">
+          {friends.map((f) => (
+            <span key={f.id} className="chip">
+              {f.nickname}
+              <button
+                aria-label={`${f.nickname} 빼기`}
+                onClick={() =>
+                  save(
+                    friends.filter((x) => x.id !== f.id).map((x) => x.id),
+                  ).catch((e) => setFailure(e.message))
+                }
+              >
+                <Icon name="close" size={14} />
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+      <UserSearch
+        label="친구 찾기"
+        action="추가"
+        exclude={friends.map((f) => f.id)}
+        onSelect={(u) => save([...friends.map((f) => f.id), u.id])}
+      />
+    </section>
+  );
+}
 const OFF = {
   token: "",
   on: false,
@@ -349,6 +398,7 @@ export function ProjectPage({
             {view === "mine" ? (
               <>
                 <ProjectView p={p} onAdd={() => setAdding(true)} />
+                <ProjectFriends tagId={tagId} />
                 <Button secondary onClick={() => go("/letters")}>
                   성장 편지 받기
                 </Button>
