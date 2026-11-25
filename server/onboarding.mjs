@@ -16,26 +16,32 @@ const rank = (step) => MAIN_STEPS.indexOf(step);
 
 export function onboarding(store, d, { enabled = true } = {}) {
   const keyFor = (user) => `onboarding:${user.id}`;
+  // 온보딩 전부터 기록을 써 온 계정은 튜토리얼을 다시 시키지 않는다 (상태가 처음 만들어질 때만 판단)
+  const hasRecord = (user) =>
+    !!store.db
+      .prepare(
+        "SELECT 1 FROM documents WHERE ownerId=? AND kind='record' AND deletedAt IS NULL LIMIT 1",
+      )
+      .get(user.id);
   function ensure(user) {
     const key = keyFor(user);
-    return (
-      store.get(key) ??
-      store.insert(
-        "onboarding",
-        user,
-        {
-          status: "active",
-          step: "start",
-          recordId: null,
-          sessionId: null,
-          uploadId: null,
-          attemptId: null,
-          answerCount: 0,
-          recordGuideIndex: null,
-          seenGuides: [],
-        },
-        key,
-      )
+    if (store.get(key)) return store.get(key);
+    const veteran = hasRecord(user);
+    return store.insert(
+      "onboarding",
+      user,
+      {
+        status: veteran ? "complete" : "active",
+        step: veteran ? "complete" : "start",
+        recordId: null,
+        sessionId: null,
+        uploadId: null,
+        attemptId: null,
+        answerCount: 0,
+        recordGuideIndex: null,
+        seenGuides: [],
+      },
+      key,
     );
   }
   function finishIfReady(state, user) {

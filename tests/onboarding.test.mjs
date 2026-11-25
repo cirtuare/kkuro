@@ -11,7 +11,9 @@ const json = (r, code = 200) => {
 test("accounts without onboarding state start at the first tutorial step", async (t) => {
   const { call, user } = await setup(t);
   const alice = await user("alice");
-  const state = json(await call("GET", "/me/onboarding", undefined, alice.cookie));
+  const state = json(
+    await call("GET", "/me/onboarding", undefined, alice.cookie),
+  );
   assert.equal(state.enabled, true);
   assert.equal(state.status, "active");
   assert.equal(state.step, "start");
@@ -100,31 +102,23 @@ test("tutorial validates steps, persists a photo, and completes after three answ
     onboardingAttemptId: attemptId,
   };
   assert.equal(
-    (
-      await call(
-        "POST",
-        "/records",
-        { ...recordBody, moods: [] },
-        alice.cookie,
-      )
-    ).statusCode,
+    (await call("POST", "/records", { ...recordBody, moods: [] }, alice.cookie))
+      .statusCode,
     422,
   );
   const created = json(
-    await call(
-      "POST",
-      "/records",
-      recordBody,
-      alice.cookie,
-    ),
+    await call("POST", "/records", recordBody, alice.cookie),
     201,
   );
   const recordId = created.record.id;
   assert.equal(
-    json(await call("POST", "/records", recordBody, alice.cookie), 201).record.id,
+    json(await call("POST", "/records", recordBody, alice.cookie), 201).record
+      .id,
     recordId,
   );
-  let state = json(await call("GET", "/me/onboarding", undefined, alice.cookie));
+  let state = json(
+    await call("GET", "/me/onboarding", undefined, alice.cookie),
+  );
   assert.equal(state.step, "reflect");
   assert.equal(state.recordId, recordId);
   assert.ok(state.sessionId);
@@ -135,7 +129,7 @@ test("tutorial validates steps, persists a photo, and completes after three answ
       "/reflection-sessions",
       { recordId, mode: "manual" },
       alice.cookie,
-      ),
+    ),
     201,
   );
   state = json(await call("GET", "/me/onboarding", undefined, alice.cookie));
@@ -195,7 +189,32 @@ test("emergency enforcement switch disables onboarding without creating a state"
     { enabled: false, status: "disabled" },
   );
   assert.equal(
-    (await call("PATCH", "/me/onboarding", { action: "stage", step: "photo" }, alice.cookie)).statusCode,
+    (
+      await call(
+        "PATCH",
+        "/me/onboarding",
+        { action: "stage", step: "photo" },
+        alice.cookie,
+      )
+    ).statusCode,
     200,
+  );
+});
+
+test("accounts that already have a record skip the tutorial and can keep recording", async (t) => {
+  const { call, user, record } = await setup(t);
+  const alice = await user("alice");
+  await record(alice); // 온보딩 도입 전부터 쓰던 계정
+  const state = json(
+    await call("GET", "/me/onboarding", undefined, alice.cookie),
+  );
+  assert.equal(state.status, "complete");
+  assert.equal(state.step, "complete");
+  await record(alice); // 일반 기록 저장이 막히지 않는다
+  // 기록이 없는 새 계정은 그대로 튜토리얼을 시작한다
+  const bob = await user("bob");
+  assert.equal(
+    json(await call("GET", "/me/onboarding", undefined, bob.cookie)).status,
+    "active",
   );
 });

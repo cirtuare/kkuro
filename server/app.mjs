@@ -70,8 +70,7 @@ export async function createApp(options = {}) {
   const social = community(store, d, ai);
   const onboarding = createOnboarding(store, d, {
     enabled:
-      options.onboardingEnabled ??
-      process.env.ONBOARDING_ENFORCED !== "false",
+      options.onboardingEnabled ?? process.env.ONBOARDING_ENFORCED !== "false",
   });
   const jobs = activity({
     store,

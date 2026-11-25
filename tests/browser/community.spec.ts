@@ -69,7 +69,10 @@ async function completeOnboarding(context: BrowserContext) {
     });
     const put = await context.request.put(
       origin + "/api" + upload.uploadUrl.replace(/^\/api/, ""),
-      { data: bytes, headers: { origin, "content-type": "application/octet-stream" } },
+      {
+        data: bytes,
+        headers: { origin, "content-type": "application/octet-stream" },
+      },
     );
     expect(put.status()).toBe(204);
     await request(context, "POST", `/uploads/${upload.uploadId}/complete`, {});

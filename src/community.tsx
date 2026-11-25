@@ -644,12 +644,14 @@ export function Inbox() {
                 className="conversation-row"
                 key={item.conversation.id}
                 data-guide-id={
-                  item.conversation.kind === "kkuro" && !item.conversation.projectId
+                  item.conversation.kind === "kkuro" &&
+                  !item.conversation.projectId
                     ? "overall-chat"
                     : undefined
                 }
                 data-guide-message={
-                  item.conversation.kind === "kkuro" && !item.conversation.projectId
+                  item.conversation.kind === "kkuro" &&
+                  !item.conversation.projectId
                     ? "전체 꾸로 대화에서 기록과 관계없이 편하게 이야기를 나눌 수 있어."
                     : undefined
                 }

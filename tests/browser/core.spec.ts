@@ -15,7 +15,9 @@ async function dismissGuides(page: import("@playwright/test").Page) {
     await expect
       .poll(async () => {
         const next = page.locator(".spotlight.optional .kkuro-guide p");
-        return !(await next.count()) || (await next.first().innerText()) !== current;
+        return (
+          !(await next.count()) || (await next.first().innerText()) !== current
+        );
       })
       .toBe(true);
   }
@@ -30,7 +32,9 @@ async function advanceRequiredGuide(
     page.locator(`[data-onboarding-target="${current}"]`),
   ).toBeVisible();
   await page.locator(".spotlight.required .kkuro-guide").click();
-  await expect(page.locator(`[data-onboarding-target="${next}"]`)).toBeVisible();
+  await expect(
+    page.locator(`[data-onboarding-target="${next}"]`),
+  ).toBeVisible();
 }
 
 test("project → photo record with mood chips → project chat → closing comment → project end letter, desktop and mobile", async ({
@@ -39,12 +43,22 @@ test("project → photo record with mood chips → project chat → closing comm
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("dialog", (d) => d.accept());
+  // 기록이 없는 새 계정만 첫 기록 튜토리얼을 거친다 (체험 계정은 시드 기록이 있어 건너뜀)
+  const signup = await page.request.fetch("/api/auth/signup", {
+    method: "POST",
+    data: { accountProof: `browser-core-${Date.now()}`, nickname: "수민" },
+    headers: { origin: "http://127.0.0.1:4173" },
+  });
+  expect(signup.ok(), await signup.text()).toBeTruthy();
   await page.goto("/");
-  await page.getByRole("button", { name: "체험 계정으로 시작하기" }).click();
   await expect(page.locator(".spotlight.required")).toBeVisible();
-  await page.getByRole("button", { name: "오늘 기억에 남았던 순간은?" }).click();
+  await page
+    .getByRole("button", { name: "오늘 기억에 남았던 순간은?" })
+    .click();
   await expect(page.locator('[data-onboarding-target="photo"]')).toBeVisible();
-  await page.locator("input[type=file]").setInputFiles(path.resolve("public/demo/interview.png"));
+  await page
+    .locator("input[type=file]")
+    .setInputFiles(path.resolve("public/demo/interview.png"));
   await expect(page.locator('[data-onboarding-target="mood"]')).toBeVisible();
   await page.getByRole("button", { name: "뿌듯해요", exact: true }).click();
   await advanceRequiredGuide(page, "record-skills", "record-caption");
@@ -52,9 +66,17 @@ test("project → photo record with mood chips → project chat → closing comm
   await advanceRequiredGuide(page, "record-project", "record-friends");
   await advanceRequiredGuide(page, "record-friends", "save");
   await page.getByRole("button", { name: "기록에 저장하기" }).click();
-  await expect(page.getByRole("heading", { name: "기록 상세", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "이 기록 돌아보기", exact: true }).click();
-  for (const text of ["첫 번째 회고 답변", "두 번째 회고 답변", "세 번째 회고 답변"]) {
+  await expect(
+    page.getByRole("heading", { name: "기록 상세", exact: true }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "이 기록 돌아보기", exact: true })
+    .click();
+  for (const text of [
+    "첫 번째 회고 답변",
+    "두 번째 회고 답변",
+    "세 번째 회고 답변",
+  ]) {
     await expect(page.getByLabel("꾸로에게 답변하기")).toBeVisible();
     await page.getByLabel("꾸로에게 답변하기").fill(text);
     await page.getByRole("button", { name: "답변 보내기" }).click();
@@ -64,9 +86,6 @@ test("project → photo record with mood chips → project chat → closing comm
   await dismissGuides(page);
   await expect(
     page.getByRole("heading", { name: "꾸로", exact: true }),
-  ).toBeVisible();
-  await expect(
-    page.getByRole("img", { name: "질문지를 고치니, 대답이 달라졌다." }),
   ).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
   await expect
@@ -193,4 +212,15 @@ test("project → photo record with mood chips → project chat → closing comm
     ),
   ).toBe(true);
   expect(errors).toEqual([]);
+});
+
+test("accounts that already have records skip the tutorial", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "체험 계정으로 시작하기" }).click();
+  await expect(
+    page.getByRole("img", { name: "질문지를 고치니, 대답이 달라졌다." }),
+  ).toBeVisible();
+  await expect(page.locator(".spotlight.required")).toHaveCount(0);
 });
