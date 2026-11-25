@@ -111,7 +111,12 @@ export function Projects() {
   if (error) return <ErrorBox message={error} />;
   if (!data) return <Loading />;
   return (
-    <div className="project-grid">
+    <div
+      className="project-grid"
+      tabIndex={-1}
+      data-guide-id="projects"
+      data-guide-message="프로젝트별 기록을 모아보고, 프로젝트 꾸로 채팅에서 그 과정을 돌아볼 수 있어."
+    >
       {adding && (
         <Sheet onClose={() => setAdding(false)}>
           <form
@@ -300,6 +305,8 @@ export function ProjectPage({ tagId }: { tagId: string }) {
           <button
             className="icon-button"
             aria-label="이 프로젝트 꾸로 채팅"
+            data-guide-id="project-chat"
+            data-guide-message="여기서 이 프로젝트 기록을 꾸로와 함께 돌아볼 수 있어."
             onClick={() => go(`/messages?project=${tagId}`)}
           >
             <Icon name="chat" />

@@ -1,5 +1,6 @@
 import { test, expect, type BrowserContext } from "@playwright/test";
 import { readFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 const origin = "http://127.0.0.1:4173";
 async function request(
   context: BrowserContext,
@@ -49,6 +50,102 @@ async function seed(context: BrowserContext) {
     })
   ).record;
 }
+async function completeOnboarding(context: BrowserContext) {
+  const initial = await request(context, "GET", "/me/onboarding");
+  if (initial.status === "complete") return;
+  if (initial.step === "start")
+    await request(context, "PATCH", "/me/onboarding", {
+      action: "stage",
+      step: "photo",
+    });
+  let state = await request(context, "GET", "/me/onboarding");
+  if (state.step === "photo") {
+    const bytes = readFileSync("public/demo/interview.png");
+    const upload = await request(context, "POST", "/uploads", {
+      purpose: "record_photo",
+      filename: "interview.png",
+      mimeType: "image/png",
+      sizeBytes: bytes.length,
+    });
+    const put = await context.request.put(
+      origin + "/api" + upload.uploadUrl.replace(/^\/api/, ""),
+      {
+        data: bytes,
+        headers: { origin, "content-type": "application/octet-stream" },
+      },
+    );
+    expect(put.status()).toBe(204);
+    await request(context, "POST", `/uploads/${upload.uploadId}/complete`, {});
+    state = await request(context, "PATCH", "/me/onboarding", {
+      action: "stage",
+      step: "mood",
+      uploadId: upload.uploadId,
+    });
+  }
+  if (state.step === "mood")
+    state = await request(context, "PATCH", "/me/onboarding", {
+      action: "stage",
+      step: "save",
+    });
+  if (state.step === "save") {
+    const attemptId = state.attemptId ?? randomUUID();
+    if (!state.attemptId)
+      state = await request(context, "PATCH", "/me/onboarding", {
+        action: "prepareRecord",
+        attemptId,
+      });
+    if (!state.recordId) {
+      const record = await request(context, "POST", "/records", {
+        uploadIds: [state.uploadId],
+        caption: "온보딩 기록",
+        activityDate: "2026-11-24",
+        moods: ["뿌듯해요"],
+        onboardingAttemptId: attemptId,
+      });
+      state = record.onboarding;
+    }
+  }
+  if (state.step === "reflect") {
+    const response = await request(context, "POST", "/reflection-sessions", {
+      recordId: state.recordId,
+      mode: "manual",
+    });
+    state = await request(context, "GET", "/me/onboarding");
+    let question = response.question;
+    let index = state.answerCount ?? 0;
+    while (question && index < 3) {
+      const next = await request(
+        context,
+        "POST",
+        `/reflection-sessions/${state.sessionId}/answers`,
+        {
+          questionId: question.id,
+          clientMessageId: randomUUID(),
+          text: `답변 ${index + 1}`,
+        },
+      );
+      question = next.nextQuestion;
+      index++;
+    }
+    state = await request(context, "GET", "/me/onboarding");
+  }
+  expect(state.status).toBe("complete");
+  for (const guideId of [
+    "projects",
+    "project-chat",
+    "artifact",
+    "record-edit",
+    "comments-reactions",
+    "overall-chat",
+    "letters",
+    "settings",
+    "safety",
+  ])
+    await request(context, "PATCH", "/me/onboarding", {
+      action: "dismissGuide",
+      guideId,
+    });
+}
 test("two people accept a shared record, comment, react, exchange DM, report and revoke access", async ({
   browser,
 }) => {
@@ -56,6 +153,8 @@ test("two people accept a shared record, comment, react, exchange DM, report and
     b = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const aliceHandle = (await signup(a, "browser-alice")).handle;
   const bobHandle = (await signup(b, "browser-bob")).handle;
+  await completeOnboarding(a);
+  await completeOnboarding(b);
   const record = await seed(a),
     alice = await a.newPage(),
     bob = await b.newPage();
@@ -136,6 +235,7 @@ test("growth letter, reflection edit and notification preferences work in the UI
   const context = await browser.newContext(),
     page = await context.newPage();
   await signup(context, "browser-writer");
+  await completeOnboarding(context);
   await seed(context);
   await page.goto("/letters");
   await page.getByRole("button", { name: "편지 받기" }).click();

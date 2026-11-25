@@ -44,7 +44,12 @@ export function Letters() {
     <>
       <Header title="꾸로의 성장 편지" back="/" />
       <main className="page-content">
-        <Button disabled={busy} onClick={create}>
+        <Button
+          disabled={busy}
+          onClick={create}
+          guideId="letters"
+          guideMessage="기록과 회고를 모아 꾸로의 성장 편지를 받아봐."
+        >
           {busy ? "편지를 쓰는 중이에요" : "편지 받기"}
         </Button>
         {day !== undefined && (
