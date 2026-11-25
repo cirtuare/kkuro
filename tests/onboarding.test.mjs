@@ -1,0 +1,201 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { setup } from "./helpers.mjs";
+
+const json = (r, code = 200) => {
+  assert.equal(r.statusCode, code, r.body);
+  return r.json();
+};
+
+test("accounts without onboarding state start at the first tutorial step", async (t) => {
+  const { call, user } = await setup(t);
+  const alice = await user("alice");
+  const state = json(await call("GET", "/me/onboarding", undefined, alice.cookie));
+  assert.equal(state.enabled, true);
+  assert.equal(state.status, "active");
+  assert.equal(state.step, "start");
+  assert.equal(state.answerCount, 0);
+  assert.deepEqual(state.seenGuides, []);
+  assert.equal(
+    json(await call("GET", "/me/onboarding", undefined, alice.cookie)).step,
+    "start",
+  );
+});
+
+test("tutorial validates steps, persists a photo, and completes after three answers", async (t) => {
+  const { call, user, photo } = await setup(t);
+  const alice = await user("alice");
+  const other = await user("bob");
+  json(
+    await call(
+      "PATCH",
+      "/me/onboarding",
+      { action: "stage", step: "photo" },
+      alice.cookie,
+    ),
+  );
+  assert.equal(
+    (
+      await call(
+        "PATCH",
+        "/me/onboarding",
+        { action: "stage", step: "save" },
+        alice.cookie,
+      )
+    ).statusCode,
+    409,
+  );
+  const image = await photo(alice);
+  assert.equal(image.result.json().status, "ready");
+  const mood = json(
+    await call(
+      "PATCH",
+      "/me/onboarding",
+      { action: "stage", step: "mood", uploadId: image.id },
+      alice.cookie,
+    ),
+  );
+  assert.equal(mood.uploadId, image.id);
+  json(
+    await call(
+      "PATCH",
+      "/me/onboarding",
+      { action: "stage", step: "photo" },
+      other.cookie,
+    ),
+  );
+  assert.equal(
+    (
+      await call(
+        "PATCH",
+        "/me/onboarding",
+        { action: "stage", step: "mood", uploadId: image.id },
+        other.cookie,
+      )
+    ).statusCode,
+    404,
+  );
+  json(
+    await call(
+      "PATCH",
+      "/me/onboarding",
+      { action: "stage", step: "save" },
+      alice.cookie,
+    ),
+  );
+  const attemptId = randomUUID();
+  json(
+    await call(
+      "PATCH",
+      "/me/onboarding",
+      { action: "prepareRecord", attemptId },
+      alice.cookie,
+    ),
+  );
+  const recordBody = {
+    uploadIds: [image.id],
+    activityDate: "2026-11-24",
+    moods: ["뿌듯해요"],
+    onboardingAttemptId: attemptId,
+  };
+  assert.equal(
+    (
+      await call(
+        "POST",
+        "/records",
+        { ...recordBody, moods: [] },
+        alice.cookie,
+      )
+    ).statusCode,
+    422,
+  );
+  const created = json(
+    await call(
+      "POST",
+      "/records",
+      recordBody,
+      alice.cookie,
+    ),
+    201,
+  );
+  const recordId = created.record.id;
+  assert.equal(
+    json(await call("POST", "/records", recordBody, alice.cookie), 201).record.id,
+    recordId,
+  );
+  let state = json(await call("GET", "/me/onboarding", undefined, alice.cookie));
+  assert.equal(state.step, "reflect");
+  assert.equal(state.recordId, recordId);
+  assert.ok(state.sessionId);
+  const sessionId = state.sessionId;
+  json(
+    await call(
+      "POST",
+      "/reflection-sessions",
+      { recordId, mode: "manual" },
+      alice.cookie,
+      ),
+    201,
+  );
+  state = json(await call("GET", "/me/onboarding", undefined, alice.cookie));
+  assert.equal(state.step, "answer");
+  for (let i = 0; i < 3; i++) {
+    const refused = await call(
+      "PATCH",
+      `/reflection-sessions/${sessionId}`,
+      { action: i === 0 ? "finish" : "skip_question", questionId: "ignored" },
+      alice.cookie,
+    );
+    assert.equal(refused.statusCode, 403);
+    const { sessions } = json(
+      await call("GET", "/me/reflections", undefined, alice.cookie),
+    );
+    const session = sessions.find((s) => s.id === sessionId);
+    assert.ok(session.question);
+    json(
+      await call(
+        "POST",
+        `/reflection-sessions/${sessionId}/answers`,
+        {
+          questionId: session.question.id,
+          clientMessageId: randomUUID(),
+          text: `회고 답변 ${i + 1}`,
+        },
+        alice.cookie,
+      ),
+      201,
+    );
+    state = json(await call("GET", "/me/onboarding", undefined, alice.cookie));
+    assert.equal(state.answerCount, i + 1);
+  }
+  assert.equal(state.status, "complete");
+  assert.equal(state.step, "complete");
+  assert.deepEqual(state.seenGuides, ["overall-chat"]);
+  const comments = json(
+    await call("GET", `/records/${recordId}/comments`, undefined, alice.cookie),
+  );
+  assert.ok(comments.items.some((c) => c.system));
+  const dismissed = json(
+    await call(
+      "PATCH",
+      "/me/onboarding",
+      { action: "dismissGuide", guideId: "letters" },
+      alice.cookie,
+    ),
+  );
+  assert.ok(dismissed.seenGuides.includes("letters"));
+});
+
+test("emergency enforcement switch disables onboarding without creating a state", async (t) => {
+  const { call, user } = await setup(t, { onboardingEnabled: false });
+  const alice = await user("alice");
+  assert.deepEqual(
+    json(await call("GET", "/me/onboarding", undefined, alice.cookie)),
+    { enabled: false, status: "disabled" },
+  );
+  assert.equal(
+    (await call("PATCH", "/me/onboarding", { action: "stage", step: "photo" }, alice.cookie)).statusCode,
+    200,
+  );
+});

@@ -6,6 +6,7 @@ import { createOpenRouter } from "./openrouter.mjs";
 import { accountSubject } from "./auth.mjs";
 import { community } from "./community.mjs";
 import { activity } from "./activity.mjs";
+import { onboarding as createOnboarding } from "./onboarding.mjs";
 import { withAiBudget } from "./ai-budget.mjs";
 import { linkPreview } from "./link-preview.mjs";
 import {
@@ -67,6 +68,11 @@ export async function createApp(options = {}) {
   };
   app.drain = () => Promise.all([...pending]);
   const social = community(store, d, ai);
+  const onboarding = createOnboarding(store, d, {
+    enabled:
+      options.onboardingEnabled ??
+      process.env.ONBOARDING_ENFORCED !== "false",
+  });
   const jobs = activity({
     store,
     d,
@@ -158,6 +164,7 @@ export async function createApp(options = {}) {
       },
     });
   };
+  onboarding.install(api);
   const internal = (handler) => (req, reply) => {
     const token = options.internalToken ?? process.env.INTERNAL_JOB_TOKEN;
     const actual = Buffer.from(req.headers.authorization ?? "");
@@ -727,7 +734,18 @@ export async function createApp(options = {}) {
       };
     });
     api("POST", `/${plural}`, (req, reply) => {
-      const item = store.transaction(() => {
+      const result = store.transaction(() => {
+        if (kind === "record") {
+          const prior = onboarding.recordForAttempt(
+            req.user,
+            req.body.onboardingAttemptId,
+          );
+          if (prior) return { item: prior, reused: true };
+          onboarding.assertRecordAttempt(
+            req.user,
+            req.body.onboardingAttemptId,
+          );
+        }
         const item = d.withEvidence(
           store.insert(kind, req.user, d.sourceInput(req.body, req.user, kind)),
           req.user,
@@ -736,10 +754,21 @@ export async function createApp(options = {}) {
           collab.tagFriends(item, req.body.friendIds, req.user);
         if (kind === "record")
           d.startReflection(req.user, { recordId: item.id });
-        return store.get(item.id);
+        if (kind === "record")
+          onboarding.recordCreated(
+            req.user,
+            item,
+            req.body.onboardingAttemptId,
+          );
+        return { item: store.get(item.id), reused: false };
       });
       reply.code(201);
-      return { [kind]: d.sourceView(item, req.user) };
+      const onboardingState =
+        kind === "record" ? onboarding.viewIfStarted(req.user) : undefined;
+      return {
+        [kind]: d.sourceView(result.item, req.user),
+        ...(onboardingState ? { onboarding: onboardingState } : {}),
+      };
     });
     api("PATCH", `/${plural}/:id`, (req) => ({
       [kind]: store.transaction(() => {
@@ -797,7 +826,9 @@ export async function createApp(options = {}) {
     const mode = choice(body.mode ?? "manual", ["manual", "ai"], "회고 방식");
     if (mode === "manual") {
       reply.code(201);
-      return d.startReflection(req.user, body);
+      const result = d.startReflection(req.user, body);
+      onboarding.reflectionStarted(req.user, result.session);
+      return result;
     }
     if (!ai.enabled)
       fail(
@@ -818,6 +849,7 @@ export async function createApp(options = {}) {
         model: ai.model,
         sourceVersion: record.version,
       });
+      onboarding.reflectionStarted(req.user, result.session);
       reply.code(201);
       return result;
     });
@@ -876,6 +908,7 @@ export async function createApp(options = {}) {
   }
   api("POST", "/reflection-sessions/:id/answers", async (req, reply) => {
     const out = d.answer(req.user, req.params.id, req.body);
+    onboarding.reflectionAnswered(req.user, req.params.id);
     await polishClosing(req.params.id, req.user);
     reply.code(201);
     return out;
@@ -915,6 +948,11 @@ export async function createApp(options = {}) {
         ["skip_question", "finish", "resume"],
         "작업",
       );
+      if (
+        ["skip_question", "finish"].includes(action) &&
+        onboarding.isLockedForRecord(req.user, s.recordId)
+      )
+        fail(403, "ONBOARDING_REQUIRED", "기록 돌아보기를 완료해주세요.");
       let patch = {};
       if (action === "finish") patch.status = "completed";
       else if (action === "resume") {

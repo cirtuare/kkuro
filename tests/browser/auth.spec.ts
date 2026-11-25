@@ -25,6 +25,9 @@ test("Kakao PKCE overrides default consent scopes and signs up without email or 
       json: { error: { code: "AUTH_REQUIRED", message: "로그인" } },
     }),
   );
+  await page.route("**/api/me/onboarding", (route) =>
+    route.fulfill({ json: { enabled: false, status: "disabled" } }),
+  );
   await page.route("**/api/feed", (route) =>
     route.fulfill({ json: { items: [], nextCursor: null } }),
   );

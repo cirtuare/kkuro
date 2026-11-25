@@ -3082,6 +3082,132 @@ strong {
   margin-bottom: 12px;
 }
 
+/* Spotlight tutorials keep the active control clear while the rest of the app is dimmed. */
+.spotlight {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  pointer-events: none;
+}
+.spotlight-scrim {
+  position: fixed;
+  left: 0;
+  top: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+.spotlight-scrim path {
+  fill: rgb(10 19 38 / 76%);
+  pointer-events: visiblePainted;
+}
+.spotlight-mask.full {
+  position: fixed;
+  inset: 0;
+  background: rgb(10 19 38 / 76%);
+  pointer-events: auto;
+}
+.spotlight-ring {
+  position: fixed;
+  z-index: 1;
+  border: 3px solid white;
+  border-radius: 16px;
+  box-shadow:
+    0 0 0 3px rgb(89 130 221 / 85%),
+    0 0 24px rgb(255 255 255 / 65%);
+  pointer-events: none;
+}
+[data-spotlight-active="true"] {
+  position: relative;
+  z-index: auto !important;
+  outline: none !important;
+}
+.kkuro-guide {
+  position: fixed;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr);
+  grid-template-rows: minmax(48px, 1fr) auto;
+  align-items: center;
+  column-gap: 10px;
+  row-gap: 2px;
+  width: min(310px, calc(100vw - 24px));
+  min-height: 76px;
+  padding: 12px 38px 12px 12px;
+  border: 2px solid #f2c558;
+  border-radius: 20px;
+  background: white;
+  color: #24324b;
+  box-shadow: 0 10px 32px rgb(5 17 40 / 28%);
+  pointer-events: auto;
+}
+.kkuro-guide.dismiss-on-click {
+  cursor: pointer;
+}
+.kkuro-guide.dismiss-on-click:focus-visible {
+  outline: 2px solid #5982dd;
+  outline-offset: 4px;
+}
+.guide-click-hint {
+  grid-column: 2;
+  grid-row: 2;
+  justify-self: end;
+  margin-right: -22px;
+  color: #657189;
+  font-size: 10px;
+  line-height: 1;
+}
+.kkuro-guide img {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  align-self: center;
+  width: 48px;
+  height: 48px;
+  flex: none;
+}
+.kkuro-guide p {
+  grid-column: 2;
+  grid-row: 1;
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.55;
+  word-break: keep-all;
+}
+.guide-close {
+  position: absolute;
+  top: 3px;
+  right: 7px;
+  width: 32px;
+  height: 32px;
+  color: #657189;
+  font-size: 24px;
+}
+.onboarding-farewell {
+  position: fixed;
+  inset: 0;
+  z-index: 4000;
+  display: grid;
+  place-items: center;
+  background: rgb(10 19 38 / 48%);
+  cursor: pointer;
+}
+.onboarding-farewell .farewell-guide {
+  position: relative;
+  inset: auto;
+  width: min(360px, calc(100vw - 24px));
+  min-height: 88px;
+  padding: 16px 20px;
+}
+.spotlight.optional .spotlight-scrim path,
+.spotlight.optional .spotlight-mask.full {
+  fill: rgb(10 19 38 / 48%);
+  background: rgb(10 19 38 / 48%);
+}
+@media (max-width: 480px) {
+  .kkuro-guide {
+    width: min(310px, calc(100vw - 24px));
+  }
+}
+
 .letter-moods {
   margin: 0 0 12px;
   color: var(--muted);
@@ -3512,6 +3638,10 @@ strong {
 .post-actions .icon-button {
   width: 44px;
   justify-content: center;
+}
+.post-actions .icon-button.labeled {
+  width: auto;
+  justify-content: flex-start;
 }
 .detail-foot {
   display: flex;

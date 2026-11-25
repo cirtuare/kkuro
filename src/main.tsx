@@ -2,12 +2,21 @@ import React, {
   useEffect,
   useRef,
   useState,
+  useCallback,
   type ReactNode,
   type FormEvent,
 } from "react";
 import { createRoot } from "react-dom/client";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { api, ApiError, upload, type User, type Source, type Tag } from "./api";
+import {
+  api,
+  ApiError,
+  upload,
+  type User,
+  type Source,
+  type Tag,
+  type OnboardingState,
+} from "./api";
 import {
   go,
   usePath,
@@ -45,6 +54,11 @@ import {
 import { Letters, LetterPage, EvidencePage } from "./writing";
 import { Archive } from "./library";
 import { ProjectPage } from "./projects";
+import {
+  ContextualGuide,
+  GuidedSpotlight,
+  OnboardingFarewell,
+} from "./onboarding";
 import "./style.css";
 
 function Login({ onLogin }: { onLogin: (u: User | null) => void }) {
@@ -220,7 +234,13 @@ function Login({ onLogin }: { onLogin: (u: User | null) => void }) {
   );
 }
 
-function SourceCard({ source }: { source: Source }) {
+function SourceCard({
+  source,
+  onboardingTarget = false,
+}: {
+  source: Source;
+  onboardingTarget?: boolean;
+}) {
   const open = () =>
     go(`/${source.kind === "artifact" ? "artifacts" : "records"}/${source.id}`);
   const photo = source.assets?.find((a) => a.mimeType.startsWith("image/"));
@@ -274,6 +294,7 @@ function SourceCard({ source }: { source: Source }) {
           <LabeledIcon
             icon="spark"
             label="이 기록 돌아보기"
+            onboardingTarget={onboardingTarget ? "reflect" : undefined}
             onClick={() => go(`/messages?record=${source.id}`)}
           />
         )}
@@ -362,7 +383,11 @@ function Feed() {
             ),
           )}
         </div>
-        <button className="quick-post" onClick={() => go("/records/new")}>
+        <button
+          className="quick-post"
+          data-onboarding-target="start-record"
+          onClick={() => go("/records/new")}
+        >
           <Icon name="plus" /> 오늘 기억에 남았던 순간은?
         </button>
         {/* 언제 기록하면 되는지 계기를 준다 (교수 면담 U25) */}
@@ -410,9 +435,17 @@ function Feed() {
 function SourceForm({
   kind,
   sourceId,
+  onboarding,
+  onOnboardingChange,
+  onOnboardingReload,
+  onTutorialNotice,
 }: {
   kind: "record" | "artifact";
   sourceId?: string;
+  onboarding?: OnboardingState;
+  onOnboardingChange?: (state: OnboardingState) => void;
+  onOnboardingReload?: () => Promise<OnboardingState | undefined>;
+  onTutorialNotice?: (message: string) => void;
 }) {
   const [source, setSource] = useState<Source>();
   const [caption, setCaption] = useState("");
@@ -446,6 +479,26 @@ function SourceForm({
   const [progress, setProgress] = useState("");
   const { data: tags } = useLoad<{ items: Tag[] }>("/tags");
   const plural = kind === "record" ? "records" : "artifacts";
+  const guided =
+    !!onboarding?.enabled &&
+    onboarding.status === "active" &&
+    kind === "record" &&
+    !sourceId;
+  useEffect(() => {
+    if (guided && onboarding.step === "start")
+      void api<OnboardingState>("/me/onboarding", "PATCH", {
+        action: "stage",
+        step: "photo",
+      }).then(onOnboardingChange);
+  }, [guided, onboarding?.step, onOnboardingChange]);
+  useEffect(() => {
+    if (
+      guided &&
+      onboarding.uploadId &&
+      !keepUploads.includes(onboarding.uploadId)
+    )
+      setKeepUploads([onboarding.uploadId]);
+  }, [guided, onboarding?.uploadId]);
   useEffect(() => {
     if (sourceId)
       api(`/${plural}/${sourceId}`)
@@ -515,14 +568,42 @@ function SourceForm({
         tagIds,
         uploadIds,
       };
+      let requestBody: Record<string, unknown> = body;
+      if (guided) {
+        const current = (await onOnboardingReload?.()) ?? onboarding;
+        if (current?.step === "reflect" && current.recordId) {
+          onOnboardingChange?.(current);
+          go(`/records/${current.recordId}`, { force: true });
+          return;
+        }
+        let attemptId = current?.attemptId;
+        if (!attemptId) {
+          attemptId = crypto.randomUUID();
+          const prepared = await api<OnboardingState>(
+            "/me/onboarding",
+            "PATCH",
+            {
+              action: "prepareRecord",
+              attemptId,
+            },
+          );
+          onOnboardingChange?.(prepared);
+        }
+        requestBody = { ...body, onboardingAttemptId: attemptId };
+      }
       const r = await api(
         `/${plural}${sourceId ? "/" + sourceId : ""}`,
         sourceId ? "PATCH" : "POST",
-        body,
+        requestBody,
       );
-      go(`/${plural}/${r[kind].id}`);
+      if (guided && r.onboarding) onOnboardingChange?.(r.onboarding);
+      go(`/${plural}/${r[kind].id}`, { force: guided });
     } catch (e) {
       setError((e as Error).message);
+      if (guided)
+        onTutorialNotice?.(
+          `기록을 저장하지 못했어. ${(e as Error).message} 다시 시도해줘.`,
+        );
     } finally {
       setBusy(false);
       setProgress("");
@@ -548,7 +629,21 @@ function SourceForm({
       />
       <main className="page-content">
         <form className="source-form" onSubmit={submit}>
-          <label className="upload-zone">
+          <label
+            className="upload-zone"
+            tabIndex={guided && onboarding?.step === "photo" ? -1 : undefined}
+            data-guide-id={
+              kind === "artifact" && !guided ? "artifact" : undefined
+            }
+            data-guide-message={
+              kind === "artifact" && !guided
+                ? "사진이나 PDF를 파일·링크 결과물로 모아둘 수 있어. 필요한 과정 기록도 연결해봐!"
+                : undefined
+            }
+            data-onboarding-target={
+              guided && onboarding?.step === "photo" ? "photo" : undefined
+            }
+          >
             <Icon name={kind === "record" ? "image" : "file"} size={32} />
             <strong>
               {kind === "record"
@@ -561,14 +656,43 @@ function SourceForm({
             </span>
             <input
               type="file"
+              disabled={busy}
               accept={
                 kind === "record"
                   ? "image/jpeg,image/png,image/webp"
                   : "image/jpeg,image/png,image/webp,application/pdf"
               }
               multiple
-              onChange={(e) => {
+              onChange={async (e) => {
                 const next = Array.from(e.target.files ?? []);
+                e.target.value = "";
+                if (guided && onboarding?.step === "photo") {
+                  const photo = next[0];
+                  if (!photo) return;
+                  setBusy(true);
+                  setError("");
+                  setProgress("사진 올리는 중");
+                  try {
+                    const uploadId = await upload(photo, "record_photo");
+                    setKeepUploads([uploadId]);
+                    const state = await api<OnboardingState>(
+                      "/me/onboarding",
+                      "PATCH",
+                      { action: "stage", step: "mood", uploadId },
+                    );
+                    onOnboardingChange?.(state);
+                    onTutorialNotice?.("");
+                  } catch (e) {
+                    setError((e as Error).message);
+                    onTutorialNotice?.(
+                      `사진을 올리지 못했어. ${(e as Error).message} 다시 골라줘.`,
+                    );
+                  } finally {
+                    setBusy(false);
+                    setProgress("");
+                  }
+                  return;
+                }
                 if (next.length + keepUploads.length > 10) {
                   setError("파일은 10개까지 선택할 수 있어요.");
                   return;
@@ -617,11 +741,75 @@ function SourceForm({
               ))}
             </div>
           )}
-          {kind === "record" && (
-            <MoodPicker value={moods} onChange={setMoods} />
+          {guided && onboarding?.uploadId && !files.length && (
+            <p className="helper" role="status">
+              사진을 준비했어. 이제 그때의 기분을 골라줘.
+            </p>
           )}
           {kind === "record" && (
-            <SkillPicker value={skills} onChange={setSkills} />
+            <div
+              tabIndex={guided && onboarding?.step === "mood" ? -1 : undefined}
+              role="group"
+              aria-label="기분 선택"
+              data-onboarding-target={
+                guided && onboarding?.step === "mood" ? "mood" : undefined
+              }
+            >
+              <MoodPicker
+                value={moods}
+                onChange={(value) => {
+                  setMoods(value);
+                  if (guided && value.length && onboarding?.step === "mood")
+                    void api<OnboardingState>("/me/onboarding", "PATCH", {
+                      action: "stage",
+                      step: "save",
+                    })
+                      .then(onOnboardingChange)
+                      .catch((e) => {
+                        setError((e as Error).message);
+                        onTutorialNotice?.(
+                          `기분 선택을 저장하지 못했어. ${(e as Error).message}`,
+                        );
+                      });
+                }}
+              />
+            </div>
+          )}
+          {kind === "record" && (
+            <div
+              tabIndex={-1}
+              data-onboarding-target={
+                guided &&
+                onboarding?.step === "save" &&
+                onboarding.recordGuideIndex === 0
+                  ? "record-skills"
+                  : undefined
+              }
+            >
+              <SkillPicker
+                value={skills}
+                onChange={(value) => {
+                  setSkills(value);
+                  if (
+                    guided &&
+                    onboarding?.step === "save" &&
+                    onboarding.recordGuideIndex === 0 &&
+                    value.length > skills.length
+                  )
+                    void api<OnboardingState>("/me/onboarding", "PATCH", {
+                      action: "recordGuide",
+                      index: 1,
+                    })
+                      .then(onOnboardingChange)
+                      .catch((e) => {
+                        setError((e as Error).message);
+                        onTutorialNotice?.(
+                          `역량 선택을 저장하지 못했어. ${(e as Error).message} 다시 골라줘.`,
+                        );
+                      });
+                }}
+              />
+            </div>
           )}
           {kind === "artifact" && (
             <>
@@ -648,7 +836,22 @@ function SourceForm({
               </label>
             </>
           )}
-          <label>
+          <label
+            tabIndex={
+              guided &&
+              onboarding?.step === "save" &&
+              onboarding.recordGuideIndex === 1
+                ? -1
+                : undefined
+            }
+            data-onboarding-target={
+              guided &&
+              onboarding?.step === "save" &&
+              onboarding.recordGuideIndex === 1
+                ? "record-caption"
+                : undefined
+            }
+          >
             {kind === "record" ? "한 줄 설명" : "결과물 이야기"}{" "}
             <span className="optional">선택</span>
             <textarea
@@ -663,7 +866,16 @@ function SourceForm({
               maxLength={5000}
             />
           </label>
-          <fieldset>
+          <fieldset
+            tabIndex={-1}
+            data-onboarding-target={
+              guided &&
+              onboarding?.step === "save" &&
+              onboarding.recordGuideIndex === 2
+                ? "record-project"
+                : undefined
+            }
+          >
             <legend>프로젝트 태그</legend>
             <div className="tag-row">
               {pickable.map((t) => (
@@ -687,7 +899,17 @@ function SourceForm({
             )}
           </fieldset>
           {kind === "record" && (
-            <fieldset className="friend-tag">
+            <fieldset
+              className="friend-tag"
+              tabIndex={-1}
+              data-onboarding-target={
+                guided &&
+                onboarding?.step === "save" &&
+                onboarding.recordGuideIndex === 3
+                  ? "record-friends"
+                  : undefined
+              }
+            >
               <legend>친구 태그</legend>
               {!!friends.length && (
                 <div className="tag-row">
@@ -797,7 +1019,17 @@ function SourceForm({
             </>
           )}
           <ErrorBox message={error} />
-          <Button type="submit" disabled={busy || (!!sourceId && !source)}>
+          <Button
+            type="submit"
+            disabled={busy || (!!sourceId && !source)}
+            onboardingTarget={
+              guided &&
+              onboarding?.step === "save" &&
+              (onboarding.recordGuideIndex ?? 4) >= 4
+                ? "save"
+                : undefined
+            }
+          >
             {busy ? progress : "기록에 저장하기"}{" "}
             <Icon name="check" size={18} />
           </Button>
@@ -835,10 +1067,12 @@ function Detail({
   kind,
   sourceId,
   user,
+  onboarding,
 }: {
   kind: string;
   sourceId: string;
   user: User;
+  onboarding?: OnboardingState;
 }) {
   const plural = kind === "record" ? "records" : "artifacts";
   const { data, error, reload } = useLoad<any>(`/${plural}/${sourceId}`);
@@ -853,6 +1087,12 @@ function Detail({
           <button
             className="icon-button"
             aria-label="기록 수정"
+            data-guide-id={kind === "record" ? "record-edit" : undefined}
+            data-guide-message={
+              kind === "record"
+                ? "연필 버튼을 누르면 기록 내용과 태그를 바꾸거나 기록을 삭제할 수 있어."
+                : undefined
+            }
             onClick={() => go(`/${plural}/${sourceId}/edit`)}
           >
             <Icon name="edit" />
@@ -866,7 +1106,15 @@ function Detail({
         ) : (
           s && (
             <>
-              <SourceCard source={s} />
+              <SourceCard
+                source={s}
+                onboardingTarget={
+                  onboarding?.enabled &&
+                  onboarding.status === "active" &&
+                  onboarding.step === "reflect" &&
+                  onboarding.recordId === s.id
+                }
+              />
               {!!data[kind].skills?.length && (
                 <div className="tag-row" role="group" aria-label="배운 역량">
                   {(data[kind].skills as string[]).map((k) => (
@@ -915,10 +1163,18 @@ function Messages({
   user,
   recordId,
   projectId,
+  onboarding,
+  onOnboardingChange,
+  onOnboardingReload,
+  onTutorialNotice,
 }: {
   user: User;
   recordId?: string;
   projectId?: string;
+  onboarding?: OnboardingState;
+  onOnboardingChange?: (state: OnboardingState) => void;
+  onOnboardingReload?: () => Promise<OnboardingState | undefined>;
+  onTutorialNotice?: (message: string) => void;
 }) {
   const [post, setPost] = useState<Post>();
   const [failure, setFailure] = useState("");
@@ -942,6 +1198,10 @@ function Messages({
       user={user}
       post={post}
       projectId={post ? post.tagIds?.[0] : projectId}
+      onboarding={onboarding}
+      onOnboardingChange={onOnboardingChange}
+      onOnboardingReload={onOnboardingReload}
+      onTutorialNotice={onTutorialNotice}
     />
   );
 }
@@ -950,10 +1210,18 @@ function KkuroChat({
   user,
   post,
   projectId,
+  onboarding,
+  onOnboardingChange,
+  onOnboardingReload,
+  onTutorialNotice,
 }: {
   user: User;
   post?: Post;
   projectId?: string;
+  onboarding?: OnboardingState;
+  onOnboardingChange?: (state: OnboardingState) => void;
+  onOnboardingReload?: () => Promise<OnboardingState | undefined>;
+  onTutorialNotice?: (message: string) => void;
 }) {
   const chatId = projectId
     ? `kkuro-${user.id}:${projectId}`
@@ -988,6 +1256,10 @@ function KkuroChat({
         s.questionIndex >= 3 &&
         Date.now() - Date.parse(s.updatedAt) < 86400000,
     );
+  const guided =
+    onboarding?.enabled &&
+    onboarding.status === "active" &&
+    onboarding.recordId === post?.id;
   useEffect(() => {
     const tick = () => {
       if (document.visibilityState === "visible")
@@ -1040,9 +1312,14 @@ function KkuroChat({
         );
         return;
       }
+      if (guided) await onOnboardingReload?.();
       await refresh();
     } catch (e) {
       setActionError((e as Error).message);
+      if (guided)
+        onTutorialNotice?.(
+          `꾸로가 질문을 준비하지 못했어. ${(e as Error).message} 다시 시도할게.`,
+        );
     } finally {
       setBusy(false);
     }
@@ -1061,8 +1338,13 @@ function KkuroChat({
       setText("");
       setKey(crypto.randomUUID());
       await refresh();
+      if (guided) await onOnboardingReload?.();
     } catch (e) {
       setActionError((e as Error).message);
+      if (guided)
+        onTutorialNotice?.(
+          `답변을 보내지 못했어. ${(e as Error).message} 다시 눌러줘.`,
+        );
     } finally {
       setBusy(false);
     }
@@ -1090,7 +1372,24 @@ function KkuroChat({
         />
       </Header>
       <main className="page-content messages">
-        <div className="buddy">
+        <div
+          className="buddy"
+          tabIndex={-1}
+          data-guide-id={
+            !post && !guided
+              ? projectId
+                ? "project-chat"
+                : "overall-chat"
+              : undefined
+          }
+          data-guide-message={
+            !post && projectId
+              ? "이 대화에서는 지금 보고 있는 프로젝트의 기록을 꾸로와 돌아볼 수 있어."
+              : !post && !projectId
+                ? "전체 꾸로 대화에서 기록과 관계없이 편하게 이야기를 나눌 수 있어."
+                : undefined
+          }
+        >
           <img src="/design/kkuro-pose-a.svg" alt="" />
           <span>
             <strong>나의 기록 친구 꾸로</strong>
@@ -1189,16 +1488,18 @@ function KkuroChat({
           <div className="chat-next">
             {active.recordId && <RecordCard recordId={active.recordId} />}
             <div className="current-question">
-              <div className="session-tools">
-                <button
-                  className="text-button"
-                  aria-label="회고에서 빠져나오기"
-                  onClick={exit}
-                  disabled={busy}
-                >
-                  빠져나오기
-                </button>
-              </div>
+              {!guided && (
+                <div className="session-tools">
+                  <button
+                    className="text-button"
+                    aria-label="회고에서 빠져나오기"
+                    onClick={exit}
+                    disabled={busy}
+                  >
+                    빠져나오기
+                  </button>
+                </div>
+              )}
               <div className="q-row">
                 <img className="q-pose" src="/design/kkuro-pose-b.svg" alt="" />
                 <div>
@@ -1250,6 +1551,7 @@ function KkuroChat({
               <div className="chips">
                 <button
                   className="chip"
+                  data-onboarding-target={guided ? "chat-start" : undefined}
                   onClick={() => start()}
                   disabled={busy}
                 >
@@ -1398,7 +1700,12 @@ function Settings({
       <Header title="설정" back="/profile" />
       <main className="page-content">
         <div className="profile-links">
-          <button onClick={() => go("/preferences")}>
+          <button
+            tabIndex={-1}
+            data-guide-id="settings"
+            data-guide-message="꾸로 질문과 알림, AI 동의, 성장 편지 수신일을 여기서 조절할 수 있어."
+            onClick={() => go("/preferences")}
+          >
             질문과 알림 설정 <Icon name="arrow" size={18} />
           </button>
           <button onClick={() => go("/safety")}>
@@ -1424,10 +1731,26 @@ function Settings({
     </>
   );
 }
+function wasAnswerGuideDismissed(key: string) {
+  if (!key) return false;
+  try {
+    return (
+      sessionStorage.getItem(`kkuro-answer-guide-dismissed:${key}`) === "true"
+    );
+  } catch {
+    return false;
+  }
+}
 function App() {
   const path = usePath();
   const [user, setUser] = useState<User | null>();
   const [authError, setAuthError] = useState("");
+  const [onboarding, setOnboarding] = useState<OnboardingState>();
+  const [onboardingError, setOnboardingError] = useState("");
+  const [tutorialNotice, setTutorialNotice] = useState("");
+  const [farewellDismissed, setFarewellDismissed] = useState(false);
+  const [dismissedAnswerGuideKey, setDismissedAnswerGuideKey] = useState("");
+  const approvedPath = useRef("");
   useEffect(() => {
     api("/me")
       .then((r) => setUser(r.user))
@@ -1437,6 +1760,134 @@ function App() {
       });
   }, []);
   const [pathname, query = ""] = path.split("?");
+  const acceptOnboarding = useCallback((state: OnboardingState) => {
+    setOnboarding(state);
+    setOnboardingError("");
+    setTutorialNotice("");
+  }, []);
+  const reloadOnboarding = useCallback(async () => {
+    const state = await api<OnboardingState>("/me/onboarding");
+    acceptOnboarding(state);
+    return state;
+  }, [acceptOnboarding]);
+  const patchOnboarding = useCallback(
+    async (body: Record<string, unknown>) => {
+      const state = await api<OnboardingState>("/me/onboarding", "PATCH", body);
+      acceptOnboarding(state);
+      return state;
+    },
+    [acceptOnboarding],
+  );
+  useEffect(() => {
+    if (!user?.id) {
+      setOnboarding(undefined);
+      return;
+    }
+    let live = true;
+    setOnboarding(undefined);
+    setOnboardingError("");
+    api<OnboardingState>("/me/onboarding")
+      .then((state) => {
+        if (live) acceptOnboarding(state);
+      })
+      .catch((e) => {
+        if (live) setOnboardingError((e as Error).message);
+      });
+    return () => {
+      live = false;
+    };
+  }, [user?.id, acceptOnboarding]);
+  const activeOnboarding =
+    onboarding?.enabled && onboarding.status === "active"
+      ? onboarding
+      : undefined;
+  const answerGuideKey =
+    activeOnboarding?.step === "answer"
+      ? `${user?.id ?? ""}:${activeOnboarding.sessionId ?? ""}`
+      : "";
+  const showOnboardingGuide =
+    !!activeOnboarding &&
+    (activeOnboarding.step !== "answer" ||
+      (dismissedAnswerGuideKey !== answerGuideKey &&
+        !wasAnswerGuideDismissed(answerGuideKey)));
+  const farewellKey =
+    user?.id && onboarding?.recordId
+      ? `kkuro-onboarding-farewell:${user.id}:${onboarding.recordId}`
+      : "";
+  useEffect(() => {
+    if (!farewellKey || onboarding?.status !== "complete") return;
+    try {
+      setFarewellDismissed(sessionStorage.getItem(farewellKey) === "dismissed");
+    } catch {
+      setFarewellDismissed(false);
+    }
+  }, [farewellKey, onboarding?.status]);
+  const dismissFarewell = () => {
+    if (farewellKey) {
+      try {
+        sessionStorage.setItem(farewellKey, "dismissed");
+      } catch {
+        // The farewell still closes for this render if session storage is unavailable.
+      }
+    }
+    setFarewellDismissed(true);
+  };
+  const routeForOnboarding = (state: OnboardingState) => {
+    if (state.step === "start") return "/";
+    if (["photo", "mood", "save"].includes(state.step ?? ""))
+      return "/records/new";
+    if (state.step === "reflect" && state.recordId)
+      return `/records/${state.recordId}`;
+    if (state.step === "answer" && state.recordId)
+      return `/messages?record=${state.recordId}`;
+    return "/";
+  };
+  const routeAllowed = (target: string, state: OnboardingState) => {
+    const [toPath, toQuery = ""] = target.split("?");
+    const params = new URLSearchParams(toQuery);
+    if (state.step === "start")
+      return toPath === "/" || toPath === "/records/new";
+    if (["photo", "mood", "save"].includes(state.step ?? ""))
+      return toPath === "/records/new";
+    if (state.step === "reflect" && state.recordId)
+      return (
+        toPath === `/records/${state.recordId}` ||
+        (toPath === "/messages" && params.get("record") === state.recordId)
+      );
+    if (state.step === "answer" && state.recordId)
+      return toPath === "/messages" && params.get("record") === state.recordId;
+    return false;
+  };
+  useEffect(() => {
+    if (!activeOnboarding) return;
+    const guard = (event: Event) => {
+      const detail = (event as CustomEvent<{ path?: string; force?: boolean }>)
+        .detail;
+      if (detail?.force && detail.path) {
+        approvedPath.current = detail.path;
+        return;
+      }
+      if (!detail?.path || !routeAllowed(detail.path, activeOnboarding))
+        event.preventDefault();
+    };
+    window.addEventListener("before-navigate", guard);
+    return () => window.removeEventListener("before-navigate", guard);
+  }, [activeOnboarding]);
+  useEffect(() => {
+    if (!activeOnboarding || routeAllowed(path, activeOnboarding)) {
+      if (activeOnboarding && approvedPath.current === path)
+        approvedPath.current = "";
+      return;
+    }
+    if (approvedPath.current === path) return;
+    const target = routeForOnboarding(activeOnboarding);
+    history.replaceState({ navigationConfirmed: true }, "", target);
+    window.dispatchEvent(
+      new PopStateEvent("popstate", { state: { navigationConfirmed: true } }),
+    );
+  }, [path, activeOnboarding]);
+  const currentPathAllowed =
+    !activeOnboarding || routeAllowed(path, activeOnboarding);
   if (authError)
     return (
       <main className="page-content">
@@ -1454,6 +1905,20 @@ function App() {
         }}
       />
     );
+  if (onboardingError)
+    return (
+      <main className="page-content">
+        <ErrorBox message={onboardingError} />
+        <Button
+          onClick={() =>
+            void reloadOnboarding().catch((e) => setOnboardingError(e.message))
+          }
+        >
+          다시 불러오기
+        </Button>
+      </main>
+    );
+  if (!onboarding) return <Loading />;
   const record = pathname.match(/^\/(records|artifacts)\/([^/]+)(\/edit)?$/);
   let screen: ReactNode;
   if (pathname === "/records/new" || pathname === "/artifacts/new")
@@ -1461,6 +1926,10 @@ function App() {
       <SourceForm
         key={pathname}
         kind={pathname.startsWith("/records") ? "record" : "artifact"}
+        onboarding={onboarding}
+        onOnboardingChange={acceptOnboarding}
+        onOnboardingReload={reloadOnboarding}
+        onTutorialNotice={setTutorialNotice}
       />
     );
   else if (record)
@@ -1475,6 +1944,7 @@ function App() {
         kind={record[1] === "records" ? "record" : "artifact"}
         sourceId={record[2]}
         user={user}
+        onboarding={onboarding}
       />
     );
   else if (pathname === "/library") screen = <Archive />;
@@ -1487,6 +1957,10 @@ function App() {
         user={user}
         recordId={new URLSearchParams(query).get("record") ?? undefined}
         projectId={new URLSearchParams(query).get("project") ?? undefined}
+        onboarding={onboarding}
+        onOnboardingChange={acceptOnboarding}
+        onOnboardingReload={reloadOnboarding}
+        onTutorialNotice={setTutorialNotice}
       />
     );
   else if (pathname === "/inbox") screen = <Inbox />;
@@ -1532,6 +2006,44 @@ function App() {
     ["/inbox", "send", "메시지"],
     ["/profile", "user", "마이페이지"],
   ];
+  const guidedMessage: Record<string, string> = {
+    start:
+      "안녕! 사진과 기분을 기록하고 나랑 함께 돌아보자. 먼저 기록을 시작해볼까?",
+    photo: "기억하고 싶은 순간이 담긴 사진을 한 장 골라줘.",
+    mood: "그때 어떤 기분이었어? 태그를 고르거나 +를 눌러 직접 적어도 좋아.",
+    save: "좋아! 기록을 저장하고 나랑 같이 돌아보자.",
+    recordSkills:
+      "무엇을 배운 것 같아? 선택 사항이야. 태그를 고르거나 +를 눌러 직접 적어도 좋아.",
+    recordCaption: "한 줄 설명은 선택이야. 이 순간을 짧게 덧붙여도 좋아!",
+    recordProject: "프로젝트 태그가 있으면 이 기록에 추가할 수 있어.",
+    recordFriends:
+      "함께한 친구를 태그할 수도 있어. 태그는 선택이고, 언제든 건너뛰어도 괜찮아!",
+    reflect: "기록이 잘 저장됐어! 나랑 같이 이 기록에 대해서 얘기해보자.",
+    answer: "꾸로가 질문 세 개를 할게. 하나씩 답해줘!",
+  };
+  const guidedSelector = activeOnboarding
+    ? activeOnboarding.step === "start"
+      ? '[data-onboarding-target="start-record"]'
+      : activeOnboarding.step === "photo"
+        ? '[data-onboarding-target="photo"]'
+        : activeOnboarding.step === "mood"
+          ? '[data-onboarding-target="mood"]'
+          : activeOnboarding.step === "save"
+            ? (activeOnboarding.recordGuideIndex ?? 4) === 0
+              ? '[data-onboarding-target="record-skills"]'
+              : activeOnboarding.recordGuideIndex === 1
+                ? '[data-onboarding-target="record-caption"]'
+                : activeOnboarding.recordGuideIndex === 2
+                  ? '[data-onboarding-target="record-project"]'
+                  : activeOnboarding.recordGuideIndex === 3
+                    ? '[data-onboarding-target="record-friends"]'
+                    : '[data-onboarding-target="save"]'
+            : activeOnboarding.step === "reflect"
+              ? pathname === "/messages"
+                ? '[data-onboarding-target="chat-start"]'
+                : '[data-onboarding-target="reflect"]'
+              : '[data-onboarding-target="answer-chat"]'
+    : "";
   return (
     <div
       className={`app-shell ${/^\/(messages|conversations\/)/.test(pathname) ? "chat" : ""}`}
@@ -1542,7 +2054,21 @@ function App() {
         </button>
         <img src="/design/kkuro-pose-a.svg" alt="" />
       </aside>
-      <div className="screen">{screen}</div>
+      <div
+        className="screen"
+        tabIndex={
+          activeOnboarding?.step === "answer" && pathname === "/messages"
+            ? -1
+            : undefined
+        }
+        data-onboarding-target={
+          activeOnboarding?.step === "answer" && pathname === "/messages"
+            ? "answer-chat"
+            : undefined
+        }
+      >
+        {currentPathAllowed ? screen : <Loading />}
+      </div>
       <nav aria-label="주요 메뉴" className="main-nav">
         {nav.map(([href, icon, label]) => (
           <button
@@ -1556,6 +2082,94 @@ function App() {
           </button>
         ))}
       </nav>
+      {showOnboardingGuide && activeOnboarding && (
+        <GuidedSpotlight
+          selector={guidedSelector}
+          placement={activeOnboarding.step === "answer" ? "answer" : "auto"}
+          message={
+            tutorialNotice ||
+            (activeOnboarding.step === "save" &&
+            (activeOnboarding.recordGuideIndex ?? 4) < 4
+              ? guidedMessage[
+                  [
+                    "recordSkills",
+                    "recordCaption",
+                    "recordProject",
+                    "recordFriends",
+                  ][activeOnboarding.recordGuideIndex ?? 0]
+                ]
+              : guidedMessage[activeOnboarding.step ?? "start"])
+          }
+          required
+          dismissOnGuideClick={activeOnboarding.step === "answer"}
+          onClose={
+            activeOnboarding.step === "answer"
+              ? () => {
+                  setDismissedAnswerGuideKey(answerGuideKey);
+                  try {
+                    sessionStorage.setItem(
+                      `kkuro-answer-guide-dismissed:${answerGuideKey}`,
+                      "true",
+                    );
+                  } catch {
+                    // The in-memory state still dismisses the guide.
+                  }
+                }
+              : undefined
+          }
+          scrollAlignment={
+            pathname === "/records/new" &&
+            activeOnboarding.step === "save" &&
+            activeOnboarding.recordGuideIndex === 0
+              ? "upper-middle"
+              : undefined
+          }
+          advanceOnClick={
+            pathname === "/records/new" &&
+            activeOnboarding.step === "save" &&
+            (activeOnboarding.recordGuideIndex ?? 4) < 4
+          }
+          onAdvance={
+            pathname === "/records/new" &&
+            activeOnboarding.step === "save" &&
+            (activeOnboarding.recordGuideIndex ?? 4) < 4
+              ? async () => {
+                  try {
+                    await patchOnboarding({
+                      action: "recordGuide",
+                      index: (activeOnboarding.recordGuideIndex ?? 0) + 1,
+                    });
+                  } catch (e) {
+                    setTutorialNotice(
+                      `다음 안내를 불러오지 못했어. ${(e as Error).message} 다시 눌러줘.`,
+                    );
+                  }
+                }
+              : undefined
+          }
+        />
+      )}
+      {!activeOnboarding && onboarding.status === "complete" && (
+        <ContextualGuide
+          seen={onboarding.seenGuides ?? []}
+          pageKey={path}
+          onDismiss={(guideId) =>
+            void patchOnboarding({ action: "dismissGuide", guideId }).catch(
+              (e) => setOnboardingError((e as Error).message),
+            )
+          }
+        />
+      )}
+      {!activeOnboarding &&
+        onboarding.status === "complete" &&
+        onboarding.recordId &&
+        onboarding.recordId === new URLSearchParams(query).get("record") &&
+        !farewellDismissed && (
+          <OnboardingFarewell
+            message="앞으로도 꾸로랑 재미있게 기록해줘!"
+            onDismiss={dismissFarewell}
+          />
+        )}
     </div>
   );
 }

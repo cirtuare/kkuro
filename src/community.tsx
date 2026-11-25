@@ -322,7 +322,12 @@ function Reactions({
   const [error, setError] = useState("");
   return (
     <div>
-      <div className="reaction-row">
+      <div
+        className="reaction-row"
+        tabIndex={-1}
+        data-guide-id="comments-reactions"
+        data-guide-message="기록 상세에서 공감 반응을 남기거나 댓글로 이야기를 나눌 수 있어."
+      >
         {["👍", "❤️", "👏", "😊", "✨", "💪"].map((emoji) => (
           <button
             key={emoji}
@@ -638,6 +643,16 @@ export function Inbox() {
               <button
                 className="conversation-row"
                 key={item.conversation.id}
+                data-guide-id={
+                  item.conversation.kind === "kkuro" && !item.conversation.projectId
+                    ? "overall-chat"
+                    : undefined
+                }
+                data-guide-message={
+                  item.conversation.kind === "kkuro" && !item.conversation.projectId
+                    ? "전체 꾸로 대화에서 기록과 관계없이 편하게 이야기를 나눌 수 있어."
+                    : undefined
+                }
                 onClick={() =>
                   go(
                     item.conversation.kind === "kkuro"

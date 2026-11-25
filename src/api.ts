@@ -80,6 +80,20 @@ export type User = {
   profileImageUrl?: string | null;
   profileUploadId?: string | null;
 };
+export type OnboardingStep =
+  "start" | "photo" | "mood" | "save" | "reflect" | "answer" | "complete";
+export type OnboardingState = {
+  enabled: boolean;
+  status: "active" | "complete" | "disabled";
+  step?: OnboardingStep;
+  recordId?: string | null;
+  sessionId?: string | null;
+  uploadId?: string | null;
+  attemptId?: string | null;
+  answerCount?: number;
+  recordGuideIndex?: number;
+  seenGuides?: string[];
+};
 export type Tag = { id: string; name: string; ended?: boolean };
 export type Source = {
   id: string;

@@ -115,7 +115,13 @@ export function Safety() {
       <Header title="차단과 신고" back="/profile" />
       <main className="page-content">
         <ErrorBox message={error || blocks.error || reports.error} />
-        <h2>차단한 사용자</h2>
+        <h2
+          tabIndex={-1}
+          data-guide-id="safety"
+          data-guide-message="차단 목록과 접수한 신고 내역을 여기에서 확인하고 관리할 수 있어."
+        >
+          차단한 사용자
+        </h2>
         {blocks.data?.items.length === 0 && (
           <p className="helper">차단한 사용자가 없어요.</p>
         )}

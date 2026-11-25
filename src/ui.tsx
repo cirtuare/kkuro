@@ -1,7 +1,14 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, setAiAsker, type Source } from "./api";
-export function go(path: string) {
-  if (!window.dispatchEvent(new Event("before-navigate", { cancelable: true })))
+export function go(path: string, { force = false }: { force?: boolean } = {}) {
+  if (
+    !window.dispatchEvent(
+      new CustomEvent("before-navigate", {
+        cancelable: true,
+        detail: { path, force },
+      }),
+    )
+  )
     return;
   history.pushState({}, "", path);
   window.dispatchEvent(
@@ -411,6 +418,9 @@ export function Button({
   disabled = false,
   type = "button",
   className = "",
+  onboardingTarget,
+  guideId,
+  guideMessage,
 }: {
   children: ReactNode;
   onClick?: () => void;
@@ -418,12 +428,18 @@ export function Button({
   disabled?: boolean;
   type?: "button" | "submit";
   className?: string;
+  onboardingTarget?: string;
+  guideId?: string;
+  guideMessage?: string;
 }) {
   return (
     <button
       type={type}
       onClick={onClick}
       disabled={disabled}
+      data-onboarding-target={onboardingTarget}
+      data-guide-id={guideId}
+      data-guide-message={guideMessage}
       className={`${secondary ? "button secondary" : "button"} ${className}`}
     >
       {children}
@@ -461,14 +477,26 @@ export function LabeledIcon({
   label,
   onClick,
   art,
+  onboardingTarget,
+  guideId,
+  guideMessage,
 }: {
   icon: string;
   label: string;
   onClick: () => void;
   art?: string; // 아이콘 대신 보이는 그림 (새 소식 표시)
+  onboardingTarget?: string;
+  guideId?: string;
+  guideMessage?: string;
 }) {
   return (
-    <button className="icon-button labeled" onClick={onClick}>
+    <button
+      className="icon-button labeled"
+      onClick={onClick}
+      data-onboarding-target={onboardingTarget}
+      data-guide-id={guideId}
+      data-guide-message={guideMessage}
+    >
       {art ? (
         <img className="labeled-art" src={art} alt="" />
       ) : (
