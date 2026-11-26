@@ -1799,6 +1799,7 @@ function App() {
   const [farewellDismissed, setFarewellDismissed] = useState(false);
   const [dismissedAnswerGuideKey, setDismissedAnswerGuideKey] = useState("");
   const approvedPath = useRef("");
+  const [newLetter, setNewLetter] = useState(false);
   useEffect(() => {
     api("/me")
       .then((r) => setUser(r.user))
@@ -1808,6 +1809,28 @@ function App() {
       });
   }, []);
   const [pathname, query = ""] = path.split("?");
+  // 성장 편지 탭의 안 읽은 편지 점: 라우트가 바뀔 때만 한 번 확인한다
+  useEffect(() => {
+    if (!user?.id) return;
+    api("/letters?hidden=false")
+      .then((r) =>
+        setNewLetter(
+          r.items.some((l: any) => l.status === "ready" && !l.seenAt),
+        ),
+      )
+      .catch(() => {});
+  }, [user?.id, pathname]);
+  // 결과물 입력은 기록 입력(/records/new)으로 일원화됐다
+  useEffect(() => {
+    if (pathname === "/artifacts/new") {
+      const q = new URLSearchParams(query);
+      q.set("type", "artifact");
+      history.replaceState({}, "", `/records/new?${q}`);
+      window.dispatchEvent(
+        new PopStateEvent("popstate", { state: { navigationConfirmed: true } }),
+      );
+    }
+  }, [pathname, query]);
   const acceptOnboarding = useCallback((state: OnboardingState) => {
     setOnboarding(state);
     setOnboardingError("");
@@ -2047,11 +2070,12 @@ function App() {
       ? pathname === "/"
       : pathname.startsWith(href) ||
         (href === "/library" && pathname.startsWith("/projects")) ||
-        (href === "/inbox" && pathname.startsWith("/conversations"));
+        (href === "/inbox" && /^\/(messages|conversations)/.test(pathname));
   const nav = [
     ["/", "home", "피드"],
-    ["/library", "folder", "내 기록"],
-    ["/inbox", "send", "메시지"],
+    ["/library", "folder", "프로젝트 관리"],
+    ["/inbox", "send", "돌아보기"],
+    ["/letters", "mail", "성장 편지"],
     ["/profile", "user", "마이페이지"],
   ];
   const guidedMessage: Record<string, string> = {
@@ -2125,7 +2149,13 @@ function App() {
             aria-current={isActive(href) ? "page" : undefined}
             onClick={() => go(href)}
           >
-            <Icon name={icon} />
+            {href === "/letters" && newLetter ? (
+              <span className="nav-dot">
+                <Icon name={icon} />
+              </span>
+            ) : (
+              <Icon name={icon} />
+            )}
             <span>{label}</span>
           </button>
         ))}

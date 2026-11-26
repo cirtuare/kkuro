@@ -81,7 +81,7 @@ export function Preferences() {
               서비스로 가요(사진·파일은 제외). 끄면 직접 쓰는 기능만 써요.
             </p>
             <label>
-              성장 편지 받는 날
+              월간 편지를 받는 날
               <select
                 value={form.letterDay ?? 0}
                 onChange={(e) => field("letterDay", Number(e.target.value))}
@@ -95,7 +95,8 @@ export function Preferences() {
               </select>
             </label>
             <p className="helper">
-              정한 날에 그동안의 기록과 회고를 모아 편지 한 통으로 보내드려요.
+              정한 날에 그동안의 기록과 회고를 모아 월간 편지 한 통으로
+              보내드려요. 프로젝트 편지는 프로젝트를 종료할 때 도착해요.
             </p>
             <Button type="submit" disabled={busy}>
               {saved ? "저장했어요" : "알림 설정 저장"}

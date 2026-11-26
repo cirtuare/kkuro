@@ -87,7 +87,7 @@ function WeekChart({ items }: { items: any[] }) {
 const period = (from: string, to: string) =>
   `${dateLabel(from)}${to !== from ? ` ~ ${dateLabel(to)}` : ""}`;
 const cover = (p: any) => p.items.find((i: any) => i.photo)?.photo;
-// 내 기록 > 프로젝트: 표지 카드 2열. 프로젝트(태그)는 여기서만 만든다
+// 프로젝트 관리: 표지 카드 2열. 프로젝트(태그)는 여기서만 만든다
 export function Projects() {
   const { data, error, reload } = useLoad<any>("/me/projects");
   const [adding, setAdding] = useState(false),
@@ -280,8 +280,7 @@ function LetterWait({ letterId }: { letterId: string }) {
 export function ProjectPage({ tagId }: { tagId: string }) {
   const { data, error, reload } = useLoad<any>("/me/projects");
   const p = data?.projects.find((x: any) => x.tag.id === tagId);
-  const [adding, setAdding] = useState(false),
-    [renaming, setRenaming] = useState(false),
+  const [renaming, setRenaming] = useState(false),
     [name, setName] = useState(""),
     [busy, setBusy] = useState(false),
     [letterId, setLetterId] = useState(""),
@@ -313,22 +312,6 @@ export function ProjectPage({ tagId }: { tagId: string }) {
           </button>
         )}
       </Header>
-      {adding && (
-        <Sheet onClose={() => setAdding(false)}>
-          <button
-            className="sheet-action"
-            onClick={() => go(`/records/new?tag=${tagId}`)}
-          >
-            사진 기록 남기기
-          </button>
-          <button
-            className="sheet-action"
-            onClick={() => go(`/artifacts/new?tag=${tagId}`)}
-          >
-            활동 결과물(파일·링크) 추가하기
-          </button>
-        </Sheet>
-      )}
       {renaming && (
         <Sheet onClose={() => setRenaming(false)}>
           <form
@@ -367,7 +350,9 @@ export function ProjectPage({ tagId }: { tagId: string }) {
           <>
             <ProjectView
               p={p}
-              onAdd={p.ended ? undefined : () => setAdding(true)}
+              onAdd={
+                p.ended ? undefined : () => go(`/records/new?tag=${tagId}`)
+              }
             />
             <div className="project-foot">
               <span>

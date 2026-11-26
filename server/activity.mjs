@@ -34,6 +34,24 @@ const timestamp = (value) => {
     fail(422, "INVALID_TIME", "날짜와 시간을 확인해주세요.");
   return new Date(value).toISOString();
 };
+// 월간 편지 도착일: letterDay(0 = 말일), y년 m월(1–12, 범위 밖이면 Date가 보정)
+const dueIn = (letterDay, y, m) =>
+  new Date(
+    Date.UTC(y, m - 1, letterDay || new Date(Date.UTC(y, m, 0)).getUTCDate()),
+  )
+    .toISOString()
+    .slice(0, 10);
+// 다음 월간 편지 도착일과 남은 일수 (today: 사용자 시간대의 YYYY-MM-DD). 오늘이 도착일이면 0
+export function letterSchedule(letterDay, today) {
+  const [y, m] = today.split("-").map(Number);
+  let nextAt = dueIn(letterDay, y, m);
+  if (nextAt < today) nextAt = dueIn(letterDay, y, m + 1);
+  return {
+    letterDay,
+    nextAt,
+    daysLeft: Math.round((Date.parse(nextAt) - Date.parse(today)) / 86400000),
+  };
+}
 export function activity({
   store,
   d,
@@ -408,18 +426,8 @@ export function activity({
     const p = preferences(user),
       today = localParts(p, at).day,
       [y, m] = today.split("-").map(Number);
-    const dueIn = (y, m) =>
-      new Date(
-        Date.UTC(
-          y,
-          m - 1,
-          p.letterDay || new Date(Date.UTC(y, m, 0)).getUTCDate(),
-        ),
-      )
-        .toISOString()
-        .slice(0, 10);
-    let due = dueIn(y, m);
-    if (due > today) due = dueIn(y, m - 1);
+    let due = dueIn(p.letterDay, y, m);
+    if (due > today) due = dueIn(p.letterDay, y, m - 1);
     const period = due.slice(0, 7),
       mine = store
         .list("letter")
@@ -743,17 +751,21 @@ export function activity({
     });
     api("GET", "/letters", (req) => {
       monthly(req.user);
-      return page(
-        store
-          .list("letter")
-          .filter(
-            (l) =>
-              l.ownerId === req.user.id &&
-              l.hidden === (req.query.hidden === "true"),
-          )
-          .map(({ blocks, evidenceIds, ...l }) => l),
-        req.query,
-      );
+      const p = preferences(req.user);
+      return {
+        schedule: letterSchedule(p.letterDay, localParts(p, Date.now()).day),
+        ...page(
+          store
+            .list("letter")
+            .filter(
+              (l) =>
+                l.ownerId === req.user.id &&
+                l.hidden === (req.query.hidden === "true"),
+            )
+            .map(({ blocks, evidenceIds, ...l }) => l),
+          req.query,
+        ),
+      };
     });
     // 편지 문단의 근거가 회고 답변이면 그때의 질문을 함께 돌려준다
     const questionOf = (key) => {
