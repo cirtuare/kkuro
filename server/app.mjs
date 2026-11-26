@@ -802,7 +802,11 @@ export async function createApp(options = {}) {
   }
   // shortcut: list filtering is in memory for this first pilot; move permission-aware pagination to SQL before a large rollout.
   api("GET", "/feed", (req) =>
-    sourceList(store.list("record"), req.user, req.query),
+    sourceList(
+      [...store.list("record"), ...store.list("artifact")],
+      req.user,
+      req.query,
+    ),
   );
   api("GET", "/search", (req) => {
     const term = string(req.query.q ?? "", "검색어", 100).toLocaleLowerCase();

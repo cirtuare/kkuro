@@ -264,6 +264,7 @@ function SourceCard({
         </span>
         <strong>{nickname}</strong>
         <span>
+          {source.kind === "artifact" ? "결과물 · " : "과정 기록 · "}
           {dateLabel(source.activityDate)}
           {source.visibility === "participants"
             ? " · 친구와 보기"
@@ -318,22 +319,23 @@ function SourceCard({
 // 프로젝트별 돌아보기 대시보드 (교수 면담 U31): 쌓인 기록을 한눈에
 function Feed() {
   const [tagId, setTagId] = useState("");
+  const [kinds, setKinds] = useState("");
   const { data: projectTags } = useLoad<any>("/tags?limit=100");
-  const { data: letters } = useLoad<any>("/letters");
-  const newLetter = letters?.items.some(
-    (l: any) => l.status === "ready" && !l.seenAt,
-  );
+  const filter = new URLSearchParams({
+    ...(kinds ? { kinds } : {}),
+    ...(tagId ? { tagIds: tagId } : {}),
+  }).toString();
   const { data, error, reload } = useLoad<{
     items: Source[];
     nextCursor: string | null;
-  }>(`/feed${tagId ? "?tagIds=" + encodeURIComponent(tagId) : ""}`);
+  }>(`/feed${filter ? "?" + filter : ""}`);
   const [extra, setExtra] = useState<Source[]>([]);
   const [cursor, setCursor] = useState<string | null | undefined>();
   const [moreError, setMoreError] = useState("");
   async function more() {
     try {
       const r = await api(
-        `/feed?tagIds=${encodeURIComponent(tagId)}&cursor=${encodeURIComponent(cursor ?? data?.nextCursor ?? "")}`,
+        `/feed?${filter}${filter ? "&" : ""}cursor=${encodeURIComponent(cursor ?? data?.nextCursor ?? "")}`,
       );
       setExtra((a) => [...a, ...r.items]);
       setCursor(r.nextCursor);
@@ -341,8 +343,9 @@ function Feed() {
       setMoreError((e as Error).message);
     }
   }
-  function pick(id: string) {
+  function pick(id: string, kind = kinds) {
     setTagId(id);
+    setKinds(kind);
     setExtra([]);
     setCursor(undefined);
   }
@@ -356,15 +359,25 @@ function Feed() {
             label="알림"
             onClick={() => go("/notifications")}
           />
-          <LabeledIcon
-            icon="mail"
-            label={newLetter ? "새 편지" : "성장 편지"}
-            art={newLetter ? "/design/letter-closed.svg" : undefined}
-            onClick={() => go("/letters")}
-          />
         </div>
       </Header>
       <main className="page-content feed">
+        <div className="chips" role="group" aria-label="기록 종류">
+          {[
+            ["", "전체"],
+            ["record", "과정 기록"],
+            ["artifact", "결과물"],
+          ].map(([k, name]) => (
+            <button
+              key={k}
+              className={`chip ${kinds === k ? "active" : ""}`}
+              aria-pressed={kinds === k}
+              onClick={() => pick(tagId, k)}
+            >
+              {name}
+            </button>
+          ))}
+        </div>
         <div
           className="chips tag-chips"
           role="group"
@@ -390,23 +403,6 @@ function Feed() {
         >
           <Icon name="plus" /> 오늘 기억에 남았던 순간은?
         </button>
-        {/* 언제 기록하면 되는지 계기를 준다 (교수 면담 U25) */}
-        <p className="helper trigger-label">이럴 때 남겨봐</p>
-        <div
-          className="chips wrap trigger-chips"
-          role="group"
-          aria-label="이럴 때 남겨봐"
-        >
-          {MOODS.map((m) => (
-            <button
-              key={m}
-              className="chip"
-              onClick={() => go(`/records/new?mood=${encodeURIComponent(m)}`)}
-            >
-              {m}
-            </button>
-          ))}
-        </div>
         <ErrorBox message={error || moreError} />
         {error && (
           <Button secondary onClick={reload}>
@@ -433,7 +429,7 @@ function Feed() {
 }
 
 function SourceForm({
-  kind,
+  kind: kindProp,
   sourceId,
   onboarding,
   onOnboardingChange,
@@ -447,6 +443,19 @@ function SourceForm({
   onOnboardingReload?: () => Promise<OnboardingState | undefined>;
   onTutorialNotice?: (message: string) => void;
 }) {
+  // 새 입력은 라디오로 종류를 고른다. 수정 화면·튜토리얼은 종류 고정
+  const tutorial =
+    !!onboarding?.enabled && onboarding.status === "active" && !sourceId;
+  const [kind, setKind] = useState<"record" | "artifact">(() =>
+    !sourceId &&
+    !tutorial &&
+    (kindProp === "artifact" ||
+      new URLSearchParams(location.search).get("type") === "artifact")
+      ? "artifact"
+      : sourceId
+        ? kindProp
+        : "record",
+  );
   const [source, setSource] = useState<Source>();
   const [caption, setCaption] = useState("");
   const [title, setTitle] = useState("");
@@ -629,6 +638,38 @@ function SourceForm({
       />
       <main className="page-content">
         <form className="source-form" onSubmit={submit}>
+          {!sourceId && (
+            <fieldset className="kind-radio" role="radiogroup">
+              <legend>기록 종류</legend>
+              {(
+                [
+                  ["record", "과정 기록", "활동하는 순간의 사진과 생각"],
+                  ["artifact", "결과물", "과제로 만든 파일·링크"],
+                ] as const
+              ).map(([k, name, hint]) => (
+                <label key={k}>
+                  <input
+                    type="radio"
+                    name="kind"
+                    value={k}
+                    checked={kind === k}
+                    disabled={tutorial || busy}
+                    onChange={() => {
+                      setKind(k);
+                      // 과정 기록은 PDF를 받지 않는다
+                      if (k === "record")
+                        setFiles((x) =>
+                          x.filter((f) => f.type.startsWith("image/")),
+                        );
+                    }}
+                  />
+                  <span>
+                    <strong>{name}</strong> — {hint}
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+          )}
           <label
             className="upload-zone"
             tabIndex={guided && onboarding?.step === "photo" ? -1 : undefined}
@@ -652,7 +693,7 @@ function SourceForm({
             </strong>
             <span>
               {kind === "record" ? "JPG, PNG, WebP" : "사진 또는 PDF"} · 파일당
-              10MB까지
+              10MB까지 · {files.length + keepUploads.length}/10
             </span>
             <input
               type="file"
@@ -693,11 +734,18 @@ function SourceForm({
                   }
                   return;
                 }
-                if (next.length + keepUploads.length > 10) {
-                  setError("파일은 10개까지 선택할 수 있어요.");
-                  return;
-                }
-                setFiles(next);
+                // 선택을 누적한다 (같은 이름·크기는 한 번만, 총 10개까지)
+                const room = 10 - keepUploads.length - files.length;
+                const fresh = next.filter(
+                  (n) =>
+                    !files.some((f) => f.name === n.name && f.size === n.size),
+                );
+                setError(
+                  fresh.length > room
+                    ? "파일은 10개까지 선택할 수 있어요."
+                    : "",
+                );
+                setFiles([...files, ...fresh.slice(0, Math.max(room, 0))]);
               }}
             />
           </label>
@@ -894,7 +942,7 @@ function SourceForm({
             </div>
             {tags && !pickable.length && (
               <p className="helper">
-                내 기록 &gt; 프로젝트에서 프로젝트를 먼저 만들어줘.
+                프로젝트 관리에서 프로젝트를 먼저 만들어줘.
               </p>
             )}
           </fieldset>

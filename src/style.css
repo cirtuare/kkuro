@@ -3794,3 +3794,17 @@ button.story-reply {
   color: inherit;
   cursor: pointer;
 }
+
+/* form2: 기록 종류 라디오 */
+.kind-radio {
+  display: grid;
+  gap: 8px;
+}
+.kind-radio label {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.kind-radio input {
+  margin-top: 3px;
+}
