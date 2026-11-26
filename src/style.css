@@ -3794,3 +3794,45 @@ button.story-reply {
   color: inherit;
   cursor: pointer;
 }
+/* letters2 */
+.letter-scope {
+  display: grid;
+  gap: 8px;
+  padding: 16px;
+  margin-bottom: 8px;
+  border-radius: 16px;
+  background: #e5ecfa;
+  font-size: 14px;
+}
+.letter-scope p {
+  margin: 0;
+}
+.letter-scope .text-button {
+  justify-self: start;
+}
+.letter-card.unread strong:after {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-left: 8px;
+  border-radius: 50%;
+  background: var(--primary);
+}
+.main-nav .nav-dot {
+  position: relative;
+  display: inline-flex;
+}
+.main-nav .nav-dot:after {
+  content: "";
+  position: absolute;
+  top: -2px;
+  right: -3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #e5484d;
+}
+.main-nav button span:last-child {
+  white-space: nowrap;
+}

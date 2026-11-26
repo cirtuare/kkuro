@@ -15,68 +15,55 @@ import {
 
 export function Letters() {
   const { data, error, more } = usePaged("/letters?hidden=false");
-  const day = useLoad<any>("/me/preferences").data?.preferences.letterDay;
-  const [failure, setFailure] = useState(""),
-    [busy, setBusy] = useState(false);
-  // 기간·방식을 묻지 않는다: 지금까지의 기록으로 AI 편지를, 안 되면 모아보기 편지를 만든다
-  async function create() {
-    setBusy(true);
-    setFailure("");
-    const body = {
-      from: "1970-01-01",
-      to: new Date().toISOString().slice(0, 10),
-    };
-    try {
-      let r;
-      try {
-        r = await api("/letters", "POST", { ...body, mode: "ai" });
-      } catch {
-        r = await api("/letters", "POST", { ...body, mode: "summary" });
-      }
-      go(`/letters/${r.letterId}`);
-    } catch (e) {
-      setFailure((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
+  const prefs = useLoad<any>("/me/preferences").data?.preferences;
+  const sc = (data as any)?.schedule;
+  const left = sc?.daysLeft ? `${sc.daysLeft}일` : "오늘 도착해요";
   return (
     <>
-      <Header title="꾸로의 성장 편지" back="/" />
+      <Header title="성장 편지" />
       <main className="page-content">
-        <Button
-          disabled={busy}
-          onClick={create}
-          guideId="letters"
-          guideMessage="기록과 회고를 모아 꾸로의 성장 편지를 받아봐."
-        >
-          {busy ? "편지를 쓰는 중이에요" : "편지 받기"}
-        </Button>
-        {day !== undefined && (
-          <p className="helper">
-            매월 {day ? `${day}일` : "말일"}에 그동안의 기록을 모아 편지를
-            보내줄게.
+        <section className="letter-scope" aria-label="편지 안내">
+          <p>
+            <strong>월간 편지:</strong> 매월{" "}
+            {sc ? (sc.letterDay ? `${sc.letterDay}일` : "말일") : "정한 날"}에
+            그동안의 기록을 모아 꾸로가 보내줘요
+            {sc &&
+              ` · ${sc.daysLeft ? `다음 편지까지 ${left} (${Number(sc.nextAt.slice(5, 7))}월 ${Number(sc.nextAt.slice(8))}일)` : left}`}
           </p>
-        )}
-        <ErrorBox message={error || failure} />
+          <p>
+            <strong>프로젝트 편지:</strong> 프로젝트를 종료하면 그 프로젝트의
+            편지가 도착해요
+          </p>
+          {prefs && !prefs.aiConsent && (
+            <p className="helper">
+              AI로 쓰려면 설정에서 동의해줘요(없으면 요약 편지가 와요).
+            </p>
+          )}
+          <button className="text-button" onClick={() => go("/preferences")}>
+            받는 날 바꾸기
+          </button>
+        </section>
+        <ErrorBox message={error} />
         {!data ? (
           <Loading />
         ) : !data.items.length ? (
-          <Empty title="편지가 도착할 자리를 비워뒀어">
-            기록과 회고가 쌓이면 정한 날에 편지 한 통으로 모여요.
+          <Empty title="아직 도착한 편지가 없어요">
+            {sc &&
+              (sc.daysLeft ? `다음 편지까지 ${left}` : "편지가 오늘 도착해요")}
           </Empty>
         ) : (
           data.items.map((l) => (
             <button
-              className="letter-card"
+              className={`letter-card ${l.status === "ready" && !l.seenAt ? "unread" : ""}`}
               key={l.id}
               onClick={() => go(`/letters/${l.id}`)}
             >
-              <span>FROM KKURO</span>
+              <span>{l.tagId ? "프로젝트 편지" : "월간 편지"}</span>
               <strong>
                 {l.title ?? `${Number(l.to.slice(5, 7))}월의 편지`}
               </strong>
               <small>
+                {(l.createdAt ?? l.to).slice(0, 10)} ·{" "}
                 {
                   (
                     {
