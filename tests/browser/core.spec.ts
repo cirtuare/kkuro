@@ -237,3 +237,37 @@ test("accounts that already have records skip the tutorial", async ({
   ).toBeVisible();
   await expect(page.locator(".spotlight.required")).toHaveCount(0);
 });
+
+test("onboarding project step works on a phone: the name sheet's create button is not covered", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const signup = await page.request.fetch("/api/auth/signup", {
+    method: "POST",
+    data: { accountProof: `browser-phone-${Date.now()}`, nickname: "수민" },
+    headers: { origin: "http://127.0.0.1:4173" },
+  });
+  expect(signup.ok(), await signup.text()).toBeTruthy();
+  await page.goto("/");
+  await page.getByRole("button", { name: "프로젝트 관리" }).click();
+  await page.getByRole("button", { name: "새 프로젝트", exact: true }).click();
+  await page.getByLabel("프로젝트 이름").fill("인터뷰연습");
+  // 하이라이트가 시트 전체(입력창과 만들기 버튼)를 덮지 않으면 버튼 중심을 오버레이가 가로챈다
+  const create = page.getByRole("button", { name: "만들기" });
+  await expect
+    .poll(() =>
+      create.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return (
+          document
+            .elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
+            ?.closest("button") === el
+        );
+      }),
+    )
+    .toBe(true);
+  await create.click();
+  await expect(page.locator(".spotlight.required")).toContainText(
+    "첫 기록을 남겨볼까",
+  );
+});

@@ -95,9 +95,12 @@ export function GuidedSpotlight({
       );
       const header = headerElement?.getBoundingClientRect();
       const targetIsInHeader = !!headerElement?.contains(next);
+      // 시트는 헤더·하단 탭 위에 덮여 뜨므로 그 안의 대상은 두 영역과 겹쳐도 잘라내지 않는다
+      const aboveChrome = !!next.closest(".sheet-backdrop");
       const headerOverlapsTarget =
         !!header &&
         !targetIsInHeader &&
+        !aboveChrome &&
         bounds.left - padX < window.innerWidth &&
         bounds.right + padX > 0 &&
         bounds.top - padY < header.bottom &&
@@ -109,6 +112,7 @@ export function GuidedSpotlight({
       const menuOverlapsTarget =
         !!menu &&
         !targetIsInMenu &&
+        !aboveChrome &&
         bounds.left - padX < menu.right &&
         bounds.right + padX > menu.left &&
         bounds.top - padY < menu.bottom &&
