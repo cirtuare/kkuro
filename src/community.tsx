@@ -623,10 +623,14 @@ export function Inbox() {
   }, []);
   return (
     <>
-      <Header title="메시지" back="/" />
+      <Header title="돌아보기" back="/" />
       <main className="page-content">
+        <p className="page-intro">
+          기록을 남기면 꾸로가 가볍게 물어봐요. 친구가 태그해 준 기록 이야기도
+          여기로 와요.
+        </p>
         <UserSearch
-          label="새 DM 상대 찾기"
+          label="친구와 이야기 시작하기"
           onSelect={async (u) => {
             const r = await api("/conversations", "POST", {
               recipientUserId: u.id,
@@ -681,7 +685,7 @@ export function Inbox() {
                 {item.unreadCount > 0 && (
                   <span
                     className="unread-count"
-                    aria-label={`안 읽은 메시지 ${item.unreadCount}개`}
+                    aria-label={`안 읽은 이야기 ${item.unreadCount}개`}
                   />
                 )}
               </button>

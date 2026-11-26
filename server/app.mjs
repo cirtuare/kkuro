@@ -751,17 +751,22 @@ export async function createApp(options = {}) {
         );
         if (kind === "record" && req.body.friendIds !== undefined)
           collab.tagFriends(item, req.body.friendIds, req.user);
-        if (kind === "record")
-          d.startReflection(req.user, { recordId: item.id });
+        const sessionId =
+          kind === "record"
+            ? d.startReflection(req.user, { recordId: item.id }).session.id
+            : undefined;
         if (kind === "record")
           onboarding.recordCreated(
             req.user,
             item,
             req.body.onboardingAttemptId,
           );
-        return { item: store.get(item.id), reused: false };
+        return { item: store.get(item.id), reused: false, sessionId };
       });
       reply.code(201);
+      // 첫 질문은 저장 응답을 늦추지 않도록 뒤에서 AI 문구로 바꾼다
+      if (result.sessionId)
+        defer(polishQuestion(result.sessionId, req.user, 0));
       const onboardingState =
         kind === "record" ? onboarding.viewIfStarted(req.user) : undefined;
       return {
@@ -909,12 +914,57 @@ export async function createApp(options = {}) {
       // 고정 문구가 이미 달려 있다
     }
   }
+  // 아직 답하지 않은 현재 질문 하나를 AI 문구로 바꾼다. 질문당 한 번만 시도(polished), 동의 없음·한도·오류는 고정 질문 유지.
+  // 기록 글이 있어야 하고, only(첫 질문=0)를 주면 그 번호일 때만 바꾼다(답이 이미 있으면 건드리지 않음). 바꾼 질문 문서를 돌려준다(없으면 null).
+  async function polishQuestion(sessionId, user, only) {
+    const session = store.get(sessionId);
+    const record = session?.recordId && store.get(session.recordId);
+    const index = session?.questionIndex;
+    if (
+      !ai.enabled ||
+      !record?.caption ||
+      session.status !== "active" ||
+      (only !== undefined && index !== only)
+    )
+      return null;
+    const q = d.question(session, user);
+    if (!q || q.polished) return null;
+    store.save(q, { polished: true }, { bump: false });
+    try {
+      const qa = store
+        .list("reflection_answer")
+        .filter((a) => a.sessionId === session.id && !a.deletedAt)
+        .reverse()
+        .map((a) => ({
+          question: (store.get(a.questionId)?.text ?? "").slice(0, 300),
+          answer: a.text.slice(0, 1000),
+        }));
+      const text = await withAiBudget(
+        store,
+        user,
+        () =>
+          ai.followup({
+            caption: record.caption.slice(0, 2000),
+            qa,
+            index,
+          }),
+        { scope: "question:", limit: 60 },
+      );
+      // 기다리는 사이 사용자가 이 질문을 넘겼거나 답했으면 바꾸지 않는다
+      const now = store.get(sessionId);
+      if (now.status !== "active" || now.questionIndex !== index) return null;
+      return d.swapQuestion(now, user, text).question;
+    } catch {
+      return null; // 고정 질문이 이미 올라가 있다
+    }
+  }
   api("POST", "/reflection-sessions/:id/answers", async (req, reply) => {
     const out = d.answer(req.user, req.params.id, req.body);
     onboarding.reflectionAnswered(req.user, req.params.id);
     await polishClosing(req.params.id, req.user);
+    const next = await polishQuestion(req.params.id, req.user);
     reply.code(201);
-    return out;
+    return next ? { ...out, nextQuestion: next } : out;
   });
   api("POST", "/reflection-sessions/:id/reroll", async (req) => {
     const s = d.own(req.params.id, req.user, "reflection_session");
@@ -975,7 +1025,8 @@ export async function createApp(options = {}) {
       return { session: next, question: d.question(next, req.user) };
     });
     await polishClosing(req.params.id, req.user);
-    return out;
+    const next = await polishQuestion(req.params.id, req.user);
+    return next ? { ...out, question: next } : out;
   });
   api("PATCH", "/reflection-answers/:id", (req) =>
     store.transaction(() => {

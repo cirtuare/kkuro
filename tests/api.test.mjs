@@ -633,7 +633,7 @@ test("AI paths need explicit consent that can be revoked; manual paths never do"
     422,
   );
 });
-test("mood chips: free input up to 5, first one seeds the preset question, custom moods use the default question", async (t) => {
+test("mood chips: free input up to 5, the first question no longer echoes the mood", async (t) => {
   const { call, user, record } = await setup(t);
   const alice = await user("alice");
   const source = await record(alice);
@@ -661,8 +661,8 @@ test("mood chips: free input up to 5, first one seeds the preset question, custo
       alice.cookie,
     )
   ).json();
-  assert.match(start.question.text, /뿌듯했구나/);
-  // 프리셋이 아닌 첫 기분은 기본 첫 질문
+  assert.doesNotMatch(start.question.text, /뿌듯/);
+  // 어떤 기분이든 같은 기본 첫 질문
   const custom = (await make(["신남"])).json().record;
   const plain = (
     await call(
@@ -672,7 +672,7 @@ test("mood chips: free input up to 5, first one seeds the preset question, custo
       alice.cookie,
     )
   ).json();
-  assert.match(plain.question.text, /그날 어떤 활동/);
+  assert.match(plain.question.text, /한 장면으로 남긴다면/);
 });
 test("project dashboard groups my records by tag and includes empty tags", async (t) => {
   const { call, user, record } = await setup(t);
