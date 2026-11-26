@@ -362,7 +362,7 @@ function Feed() {
         </div>
       </Header>
       <main className="page-content feed">
-        <div className="chips" role="group" aria-label="기록 종류">
+        <div className="chips kind-chips" role="group" aria-label="기록 종류">
           {[
             ["", "전체"],
             ["record", "과정 기록"],
@@ -383,18 +383,19 @@ function Feed() {
           role="group"
           aria-label="프로젝트 태그"
         >
-          {[{ id: "", name: "전체" }, ...(projectTags?.items ?? [])].map(
-            (t: Tag) => (
-              <button
-                key={t.id}
-                className={`chip ${tagId === t.id ? "active" : ""}`}
-                aria-pressed={tagId === t.id}
-                onClick={() => pick(t.id)}
-              >
-                {t.name}
-              </button>
-            ),
-          )}
+          {[
+            { id: "", name: "모든 프로젝트" },
+            ...(projectTags?.items ?? []),
+          ].map((t: Tag) => (
+            <button
+              key={t.id}
+              className={`chip ${tagId === t.id ? "active" : ""}`}
+              aria-pressed={tagId === t.id}
+              onClick={() => pick(t.id)}
+            >
+              {t.name}
+            </button>
+          ))}
         </div>
         <button
           className="quick-post"
@@ -664,7 +665,8 @@ function SourceForm({
                     }}
                   />
                   <span>
-                    <strong>{name}</strong> — {hint}
+                    <strong>{name}</strong>
+                    <small>{hint}</small>
                   </span>
                 </label>
               ))}
