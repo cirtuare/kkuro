@@ -1,6 +1,14 @@
 import { fail, choice, string, uuid } from "./validation.mjs";
 
-const MAIN_STEPS = ["start", "photo", "mood", "save", "reflect", "answer"];
+const MAIN_STEPS = [
+  "project",
+  "start",
+  "photo",
+  "mood",
+  "save",
+  "reflect",
+  "answer",
+];
 const GUIDES = [
   "projects",
   "project-chat",
@@ -23,6 +31,10 @@ export function onboarding(store, d, { enabled = true } = {}) {
         "SELECT 1 FROM documents WHERE ownerId=? AND kind='record' AND deletedAt IS NULL LIMIT 1",
       )
       .get(user.id);
+  const hasTag = (user) =>
+    !!store.db
+      .prepare("SELECT 1 FROM tags WHERE ownerId=? LIMIT 1")
+      .get(user.id);
   function ensure(user) {
     const key = keyFor(user);
     if (store.get(key)) return store.get(key);
@@ -32,7 +44,7 @@ export function onboarding(store, d, { enabled = true } = {}) {
       user,
       {
         status: veteran ? "complete" : "active",
-        step: veteran ? "complete" : "start",
+        step: veteran ? "complete" : hasTag(user) ? "start" : "project",
         recordId: null,
         sessionId: null,
         uploadId: null,
@@ -139,6 +151,8 @@ export function onboarding(store, d, { enabled = true } = {}) {
       const step = choice(body.step, MAIN_STEPS, "온보딩 단계");
       if (rank(step) < rank(state.step) || rank(step) > rank(state.step) + 1)
         fail(409, "ONBOARDING_STEP", "온보딩 단계를 다시 확인해주세요.");
+      if (step === "start" && state.step === "project" && !hasTag(user))
+        fail(409, "ONBOARDING_PROJECT", "먼저 프로젝트를 하나 만들어주세요.");
       if (step === "reflect" && !state.recordId)
         fail(409, "ONBOARDING_RECORD", "먼저 첫 기록을 저장해주세요.");
       if (step === "answer" && !state.sessionId)
@@ -160,6 +174,13 @@ export function onboarding(store, d, { enabled = true } = {}) {
       state = store.save(state, patch, { bump: false });
       return view(user);
     });
+  }
+  // 첫 프로젝트(태그)를 만들면 project → start 로 자동 전진
+  function projectCreated(user) {
+    if (!enabled) return;
+    const state = store.get(keyFor(user));
+    if (state?.status === "active" && state.step === "project" && hasTag(user))
+      store.save(state, { step: "start" }, { bump: false });
   }
   function assertRecordAttempt(user, attemptId) {
     if (!enabled) return;
@@ -270,6 +291,7 @@ export function onboarding(store, d, { enabled = true } = {}) {
       api("GET", "/me/onboarding", (req) => view(req.user));
       api("PATCH", "/me/onboarding", (req) => patch(req.user, req.body));
     },
+    projectCreated,
     recordCreated,
     recordForAttempt,
     assertRecordAttempt,

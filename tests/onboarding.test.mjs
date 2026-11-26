@@ -16,19 +16,57 @@ test("accounts without onboarding state start at the first tutorial step", async
   );
   assert.equal(state.enabled, true);
   assert.equal(state.status, "active");
-  assert.equal(state.step, "start");
+  assert.equal(state.step, "project");
   assert.equal(state.answerCount, 0);
   assert.deepEqual(state.seenGuides, []);
   assert.equal(
     json(await call("GET", "/me/onboarding", undefined, alice.cookie)).step,
+    "project",
+  );
+});
+
+test("first project advances the tutorial from project to start, and cannot be skipped", async (t) => {
+  const { call, user } = await setup(t);
+  const alice = await user("alice");
+  const stage = (step) =>
+    call("PATCH", "/me/onboarding", { action: "stage", step }, alice.cookie);
+  assert.equal(
+    json(await call("GET", "/me/onboarding", undefined, alice.cookie)).step,
+    "project",
+  );
+  for (const step of ["start", "photo", "save"])
+    assert.equal((await stage(step)).statusCode, 409);
+  json(await call("POST", "/tags", { name: "인터뷰연습" }, alice.cookie), 201);
+  assert.equal(
+    json(await call("GET", "/me/onboarding", undefined, alice.cookie)).step,
     "start",
   );
+  assert.equal(json(await stage("photo")).step, "photo");
+  // 이후 프로젝트를 더 만들어도 단계는 그대로
+  json(await call("POST", "/tags", { name: "동아리" }, alice.cookie), 201);
+  assert.equal(
+    json(await call("GET", "/me/onboarding", undefined, alice.cookie)).step,
+    "photo",
+  );
+});
+
+test("accounts that already have a project start at the start step", async (t) => {
+  const { call, user } = await setup(t);
+  const alice = await user("alice");
+  json(await call("POST", "/tags", { name: "인터뷰연습" }, alice.cookie), 201);
+  const state = json(
+    await call("GET", "/me/onboarding", undefined, alice.cookie),
+  );
+  assert.equal(state.status, "active");
+  assert.equal(state.step, "start");
 });
 
 test("tutorial validates steps, persists a photo, and completes after three answers", async (t) => {
   const { call, user, photo } = await setup(t);
   const alice = await user("alice");
   const other = await user("bob");
+  for (const u of [alice, other])
+    json(await call("POST", "/tags", { name: "수업" }, u.cookie), 201);
   json(
     await call(
       "PATCH",

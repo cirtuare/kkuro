@@ -53,7 +53,9 @@ async function seed(context: BrowserContext) {
 async function completeOnboarding(context: BrowserContext) {
   const initial = await request(context, "GET", "/me/onboarding");
   if (initial.status === "complete") return;
-  if (initial.step === "start")
+  if (initial.step === "project")
+    await request(context, "POST", "/tags", { name: "수업" });
+  if (["project", "start"].includes(initial.step))
     await request(context, "PATCH", "/me/onboarding", {
       action: "stage",
       step: "photo",

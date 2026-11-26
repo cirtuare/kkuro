@@ -1,7 +1,11 @@
 import { Projects } from "./projects";
 import { Header, Icon, go } from "./ui";
 
-export function Archive() {
+export function Archive({
+  onProjectCreated,
+}: {
+  onProjectCreated?: () => void;
+}) {
   return (
     <>
       <Header title="프로젝트 관리">
@@ -16,7 +20,7 @@ export function Archive() {
         </div>
       </Header>
       <main className="page-content">
-        <Projects />
+        <Projects onCreated={onProjectCreated} />
       </main>
     </>
   );

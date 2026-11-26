@@ -1873,7 +1873,7 @@ function App() {
     setFarewellDismissed(true);
   };
   const routeForOnboarding = (state: OnboardingState) => {
-    if (state.step === "start") return "/";
+    if (["project", "start"].includes(state.step ?? "")) return "/";
     if (["photo", "mood", "save"].includes(state.step ?? ""))
       return "/records/new";
     if (state.step === "reflect" && state.recordId)
@@ -1885,6 +1885,8 @@ function App() {
   const routeAllowed = (target: string, state: OnboardingState) => {
     const [toPath, toQuery = ""] = target.split("?");
     const params = new URLSearchParams(toQuery);
+    if (state.step === "project")
+      return toPath === "/" || toPath === "/library";
     if (state.step === "start")
       return toPath === "/" || toPath === "/records/new";
     if (["photo", "mood", "save"].includes(state.step ?? ""))
@@ -1987,7 +1989,16 @@ function App() {
         onboarding={onboarding}
       />
     );
-  else if (pathname === "/library") screen = <Archive />;
+  else if (pathname === "/library")
+    screen = (
+      <Archive
+        onProjectCreated={
+          activeOnboarding?.step === "project"
+            ? () => void reloadOnboarding().catch(() => {})
+            : undefined
+        }
+      />
+    );
   else if (pathname.startsWith("/projects/"))
     screen = <ProjectPage key={pathname} tagId={pathname.split("/")[2]} />;
   else if (pathname === "/messages")
@@ -2048,42 +2059,51 @@ function App() {
     ["/profile", "user", "마이페이지"],
   ];
   const guidedMessage: Record<string, string> = {
+    project:
+      "안녕! 먼저 프로젝트부터 만들어볼까? 지금 듣는 수업이나 개인 프로젝트를 하나 만들어줘!",
+    projectNew:
+      "'새 프로젝트'를 눌러 수업 이름이나 하고 있는 프로젝트 이름을 적어줘.",
     start:
-      "안녕! 사진과 기분을 기록하고 나랑 함께 돌아보자. 먼저 기록을 시작해볼까?",
+      "프로젝트가 생겼어! 이제 사진과 기분을 기록하고 나랑 함께 돌아보자. 첫 기록을 남겨볼까?",
     photo: "기억하고 싶은 순간이 담긴 사진을 한 장 골라줘.",
     mood: "그때 어떤 기분이었어? 태그를 고르거나 +를 눌러 직접 적어도 좋아.",
     save: "좋아! 기록을 저장하고 나랑 같이 돌아보자.",
     recordSkills:
       "무엇을 배운 것 같아? 선택 사항이야. 태그를 고르거나 +를 눌러 직접 적어도 좋아.",
     recordCaption: "한 줄 설명은 선택이야. 이 순간을 짧게 덧붙여도 좋아!",
-    recordProject: "프로젝트 태그가 있으면 이 기록에 추가할 수 있어.",
+    recordProject:
+      "방금 만든 프로젝트 태그를 골라 이 기록에 추가해봐. 선택 사항이라 건너뛰어도 괜찮아!",
     recordFriends:
       "함께한 친구를 태그할 수도 있어. 태그는 선택이고, 언제든 건너뛰어도 괜찮아!",
     reflect: "기록이 잘 저장됐어! 나랑 같이 이 기록에 대해서 얘기해보자.",
     answer: "꾸로가 질문 세 개를 할게. 하나씩 답해줘!",
   };
   const guidedSelector = activeOnboarding
-    ? activeOnboarding.step === "start"
-      ? '[data-onboarding-target="start-record"]'
-      : activeOnboarding.step === "photo"
-        ? '[data-onboarding-target="photo"]'
-        : activeOnboarding.step === "mood"
-          ? '[data-onboarding-target="mood"]'
-          : activeOnboarding.step === "save"
-            ? (activeOnboarding.recordGuideIndex ?? 4) === 0
-              ? '[data-onboarding-target="record-skills"]'
-              : activeOnboarding.recordGuideIndex === 1
-                ? '[data-onboarding-target="record-caption"]'
-                : activeOnboarding.recordGuideIndex === 2
-                  ? '[data-onboarding-target="record-project"]'
-                  : activeOnboarding.recordGuideIndex === 3
-                    ? '[data-onboarding-target="record-friends"]'
-                    : '[data-onboarding-target="save"]'
-            : activeOnboarding.step === "reflect"
-              ? pathname === "/messages"
-                ? '[data-onboarding-target="chat-start"]'
-                : '[data-onboarding-target="reflect"]'
-              : '[data-onboarding-target="answer-chat"]'
+    ? activeOnboarding.step === "project"
+      ? pathname === "/library"
+        ? '[data-onboarding-target="new-project"]'
+        : '[data-onboarding-target="nav-projects"]'
+      : activeOnboarding.step === "start"
+        ? '[data-onboarding-target="start-record"]'
+        : activeOnboarding.step === "photo"
+          ? '[data-onboarding-target="photo"]'
+          : activeOnboarding.step === "mood"
+            ? '[data-onboarding-target="mood"]'
+            : activeOnboarding.step === "save"
+              ? (activeOnboarding.recordGuideIndex ?? 4) === 0
+                ? '[data-onboarding-target="record-skills"]'
+                : activeOnboarding.recordGuideIndex === 1
+                  ? '[data-onboarding-target="record-caption"]'
+                  : activeOnboarding.recordGuideIndex === 2
+                    ? '[data-onboarding-target="record-project"]'
+                    : activeOnboarding.recordGuideIndex === 3
+                      ? '[data-onboarding-target="record-friends"]'
+                      : '[data-onboarding-target="save"]'
+              : activeOnboarding.step === "reflect"
+                ? pathname === "/messages"
+                  ? '[data-onboarding-target="chat-start"]'
+                  : '[data-onboarding-target="reflect"]'
+                : '[data-onboarding-target="answer-chat"]'
     : "";
   return (
     <div
@@ -2116,6 +2136,9 @@ function App() {
             key={href}
             className={isActive(href) ? "active" : ""}
             aria-current={isActive(href) ? "page" : undefined}
+            data-onboarding-target={
+              href === "/library" ? "nav-projects" : undefined
+            }
             onClick={() => go(href)}
           >
             {href === "/letters" && newLetter ? (
@@ -2145,7 +2168,11 @@ function App() {
                     "recordFriends",
                   ][activeOnboarding.recordGuideIndex ?? 0]
                 ]
-              : guidedMessage[activeOnboarding.step ?? "start"])
+              : guidedMessage[
+                  activeOnboarding.step === "project" && pathname === "/library"
+                    ? "projectNew"
+                    : (activeOnboarding.step ?? "start")
+                ])
           }
           required
           dismissOnGuideClick={activeOnboarding.step === "answer"}

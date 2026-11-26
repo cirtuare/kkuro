@@ -88,7 +88,7 @@ const period = (from: string, to: string) =>
   `${dateLabel(from)}${to !== from ? ` ~ ${dateLabel(to)}` : ""}`;
 const cover = (p: any) => p.items.find((i: any) => i.photo)?.photo;
 // 프로젝트 관리: 표지 카드 2열. 프로젝트(태그)는 여기서만 만든다
-export function Projects() {
+export function Projects({ onCreated }: { onCreated?: () => void }) {
   const { data, error, reload } = useLoad<any>("/me/projects");
   const [adding, setAdding] = useState(false),
     [name, setName] = useState(""),
@@ -102,6 +102,7 @@ export function Projects() {
       setAdding(false);
       setName("");
       reload();
+      onCreated?.();
     } catch (e) {
       setFailure((e as Error).message);
     } finally {
@@ -121,6 +122,7 @@ export function Projects() {
         <Sheet onClose={() => setAdding(false)}>
           <form
             className="project-name-form"
+            data-onboarding-target="new-project"
             onSubmit={(e) => {
               e.preventDefault();
               create();
@@ -160,7 +162,11 @@ export function Projects() {
           </span>
         </button>
       ))}
-      <button className="project-cover new" onClick={() => setAdding(true)}>
+      <button
+        className="project-cover new"
+        data-onboarding-target={adding ? undefined : "new-project"}
+        onClick={() => setAdding(true)}
+      >
         <Icon name="plus" />
         <small>새 프로젝트</small>
       </button>
@@ -316,6 +322,7 @@ export function ProjectPage({ tagId }: { tagId: string }) {
         <Sheet onClose={() => setRenaming(false)}>
           <form
             className="project-name-form"
+            data-onboarding-target="new-project"
             onSubmit={(e) => {
               e.preventDefault();
               run(async () => {

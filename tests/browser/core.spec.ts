@@ -51,7 +51,23 @@ test("project → photo record with mood chips → project chat → closing comm
   });
   expect(signup.ok(), await signup.text()).toBeTruthy();
   await page.goto("/");
-  await expect(page.locator(".spotlight.required")).toBeVisible();
+  // 튜토리얼 첫 단계: 프로젝트부터 만든다 (피드의 프로젝트 관리 탭 → 새 프로젝트)
+  await expect(page.locator(".spotlight.required")).toContainText(
+    "프로젝트부터 만들어볼까",
+  );
+  await expect(
+    page.locator('[data-onboarding-target="nav-projects"]'),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "프로젝트 관리" }).click();
+  await expect(page.locator(".spotlight.required")).toContainText(
+    "수업 이름이나 하고 있는 프로젝트 이름",
+  );
+  await page.getByRole("button", { name: "새 프로젝트", exact: true }).click();
+  await page.getByLabel("프로젝트 이름").fill("인터뷰연습");
+  await page.getByRole("button", { name: "만들기" }).click();
+  await expect(page.locator(".spotlight.required")).toContainText(
+    "첫 기록을 남겨볼까",
+  );
   await page
     .getByRole("button", { name: "오늘 기억에 남았던 순간은?" })
     .click();
@@ -95,14 +111,8 @@ test("project → photo record with mood chips → project chat → closing comm
     path: "design/screenshots/feed-desktop.png",
     fullPage: true,
   });
-  // 프로젝트는 '프로젝트 관리'에서만 만든다
+  // '인터뷰연습' 프로젝트는 튜토리얼 첫 단계에서 만들었다
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/library");
-  await dismissGuides(page);
-  await page.getByRole("button", { name: "새 프로젝트", exact: true }).click();
-  await page.getByLabel("프로젝트 이름").fill("인터뷰연습");
-  await page.getByRole("button", { name: "만들기" }).click();
-  await expect(page.getByRole("button", { name: /인터뷰연습/ })).toBeVisible();
   await page.goto("/");
   await dismissGuides(page);
   await page

@@ -81,7 +81,14 @@ export type User = {
   profileUploadId?: string | null;
 };
 export type OnboardingStep =
-  "start" | "photo" | "mood" | "save" | "reflect" | "answer" | "complete";
+  | "project"
+  | "start"
+  | "photo"
+  | "mood"
+  | "save"
+  | "reflect"
+  | "answer"
+  | "complete";
 export type OnboardingState = {
   enabled: boolean;
   status: "active" | "complete" | "disabled";

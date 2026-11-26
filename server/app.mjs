@@ -530,6 +530,7 @@ export async function createApp(options = {}) {
     db.prepare(
       "INSERT INTO tags(id,ownerId,name,normalizedName) VALUES(?,?,?,?) ON CONFLICT(ownerId,normalizedName) DO NOTHING",
     ).run(id(), req.user.id, name, normalized);
+    onboarding.projectCreated(req.user);
     reply.code(201);
     return {
       tag: db
