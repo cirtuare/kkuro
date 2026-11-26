@@ -95,7 +95,7 @@ test("project → photo record with mood chips → project chat → closing comm
     path: "design/screenshots/feed-desktop.png",
     fullPage: true,
   });
-  // 프로젝트는 '내 기록 > 프로젝트'에서만 만든다
+  // 프로젝트는 '프로젝트 관리'에서만 만든다
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/library");
   await dismissGuides(page);
@@ -147,7 +147,7 @@ test("project → photo record with mood chips → project chat → closing comm
   await page
     .getByRole("button", { name: "이 기록 돌아보기", exact: true })
     .click();
-  await expect(page.getByText(/뿌듯했구나/).first()).toBeVisible();
+  await expect(page.getByText(/영화 예고편처럼/).first()).toBeVisible();
   for (const text of [
     "나는 친구와 인터뷰 질문을 읽어봤어.",
     "질문을 더 구체적으로 고치는 일을 맡았어.",
@@ -179,7 +179,10 @@ test("project → photo record with mood chips → project chat → closing comm
   ).toBeVisible();
   // + 로 추가하면 프로젝트 태그가 미리 붙어 있다
   await page.getByRole("button", { name: "이 프로젝트에 추가" }).click();
-  await page.getByRole("button", { name: "사진 기록 남기기" }).click();
+  // 입력은 하나로: 과정 기록/결과물을 라디오로 고른다
+  await expect(
+    page.getByRole("radiogroup", { name: "기록 종류" }),
+  ).toBeVisible();
   await dismissGuides(page);
   await expect(
     page.getByRole("button", { name: "인터뷰연습", exact: true }),

@@ -229,7 +229,7 @@ test("two people accept a shared record, comment, react, exchange DM, report and
   await b.close();
 });
 
-test("growth letter, reflection edit and notification preferences work in the UI", async ({
+test("growth letter tab shows the schedule and notification preferences work in the UI", async ({
   browser,
 }) => {
   const context = await browser.newContext(),
@@ -238,18 +238,10 @@ test("growth letter, reflection edit and notification preferences work in the UI
   await completeOnboarding(context);
   await seed(context);
   await page.goto("/letters");
-  await page.getByRole("button", { name: "편지 받기" }).click();
-  // 처음 AI를 쓰면 한 번 동의를 받는다 (무엇이/누가/보관 3줄)
-  await expect(page.getByText("무엇이 가나요")).toBeVisible();
-  await expect(page.getByText("보관은요")).toBeVisible();
-  await page.getByRole("button", { name: "동의하고 계속하기" }).click();
-  await expect(
-    page.getByText(
-      "질문을 고른 네 선택이 기록에 남아 있어. 다음의 시도도 기다릴게.",
-      { exact: true },
-    ),
-  ).toBeVisible();
-  await expect(page.getByRole("heading", { name: "깨달은 점" })).toBeVisible();
+  // 성장 편지는 받기만 한다: 만들기 버튼 없이 도착 안내와 남은 일수가 보인다
+  await expect(page.getByText(/다음 편지까지/).first()).toBeVisible();
+  await expect(page.getByText(/프로젝트를 종료하면/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "편지 받기" })).toHaveCount(0);
   await page.goto("/preferences");
   await page.getByLabel("새 DM 알림 받기").uncheck();
   await page.getByRole("button", { name: "알림 설정 저장" }).click();
