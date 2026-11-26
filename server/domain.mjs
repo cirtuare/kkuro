@@ -324,18 +324,11 @@ export function domain(store) {
       }),
     };
   }
-  // 감정 칩 (교수 면담 U26/U28): 기록에 붙이고, 직접 회고의 첫 질문을 감정에서 만든다
-  const MOODS = {
-    뿌듯해요: "뿌듯했구나! 어떤 점이 제일 뿌듯했어?",
-    재밌어요: "재밌었구나! 어떤 순간이 제일 재밌었어?",
-    힘들어요: "힘들었구나. 어떤 점이 제일 힘들었어?",
-    막막해요: "막막했구나. 어디서 막혔는지 짧게 말해줄래?",
-    아쉬워요: "아쉬웠구나. 어떤 점이 아쉬웠어?",
-  };
+  // 태그(기분·역량)에서 이미 말한 걸 되묻지 않고, 장면 → 내가 한 일과 이유 → 다음에 바꿔볼 한 가지 순으로 가볍게 묻는다
   const questionTexts = [
-    "그날 어떤 활동을 했어? 가장 기억에 남는 순간부터 들려줘.",
-    "그 과정에서 네가 맡은 일은 뭐였어?",
-    "다시 해본다면 어떤 점을 바꾸고 싶어?",
+    "그날을 딱 한 장면으로 남긴다면 어떤 장면이야? 영화 예고편처럼 들려줘!",
+    "그 장면에서 '이건 나 덕분이다!' 싶은 순간이 뭐였어? 왜 그렇게 했는지도 살짝 알려줘.",
+    "다음에 또 하게 되면 딱 한 가지만 바꿔볼래. 뭘 바꾸고 싶어?",
   ];
   // 프로젝트(태그)별 꾸로 채팅은 `kkuro-<userId>:<tagId>`, 태그 없는 기록·자유 대화는 `kkuro-<userId>`
   const chatId = (user, tagId) =>
@@ -429,7 +422,6 @@ export function domain(store) {
           question: question(session, user),
         };
       }
-      const first = MOODS[record?.moods?.[0] ?? record?.mood];
       const session = store.insert("reflection_session", user, {
         recordId: record?.id ?? null,
         sourceEvidenceId: record ? viewerEvidence(record, user) : null,
@@ -442,9 +434,7 @@ export function domain(store) {
         questionSource: generated ? "ai" : "manual",
         ...(generated
           ? { questions: generated.questions, aiModel: generated.model }
-          : first
-            ? { questions: [first, ...questionTexts.slice(1)] }
-            : {}),
+          : {}),
       });
       if (prompt)
         store.save(

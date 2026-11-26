@@ -1349,28 +1349,9 @@ function KkuroChat({
       setBusy(false);
     }
   }
-  async function exit() {
-    setBusy(true);
-    try {
-      await api(`/reflection-sessions/${active.id}`, "PATCH", {
-        action: "finish",
-      });
-      await refresh();
-    } catch (e) {
-      setActionError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
   return (
     <>
-      <Header title={messages?.conversation.title ?? "꾸로"} back="/inbox">
-        <LabeledIcon
-          icon="mail"
-          label="성장 편지"
-          onClick={() => go("/letters")}
-        />
-      </Header>
+      <Header title={messages?.conversation.title ?? "꾸로"} back="/inbox" />
       <main className="page-content messages">
         <div
           className="buddy"
@@ -1488,22 +1469,10 @@ function KkuroChat({
           <div className="chat-next">
             {active.recordId && <RecordCard recordId={active.recordId} />}
             <div className="current-question">
-              {!guided && (
-                <div className="session-tools">
-                  <button
-                    className="text-button"
-                    aria-label="회고에서 빠져나오기"
-                    onClick={exit}
-                    disabled={busy}
-                  >
-                    빠져나오기
-                  </button>
-                </div>
-              )}
               <div className="q-row">
                 <img className="q-pose" src="/design/kkuro-pose-b.svg" alt="" />
                 <div>
-                  <span>지금 돌아보는 질문 · {active.questionIndex + 1}/3</span>
+                  <span>꾸로의 질문 · {active.questionIndex + 1}/3</span>
                   <p>{active.question?.text}</p>
                 </div>
               </div>
