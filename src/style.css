@@ -3851,3 +3851,24 @@ button.story-reply {
 .kind-chips {
   padding: 4px 16px 0;
 }
+
+/* 꾸로 캐릭터 아바타(Inbox): 원 안에 여백을 두고 비율 유지 */
+img.avatar[src$="/kkuro.svg"] {
+  object-fit: contain;
+  padding: 6px;
+  background: var(--secondary);
+  box-sizing: border-box;
+}
+
+/* 로그인 히어로: 캐릭터 본체색이 배경(--secondary)과 같아 묻히므로 흰 원 배경을 깐다 */
+.login-story .login-mascot {
+  box-sizing: border-box;
+  padding: 12px; /* % 패딩은 부모 폭 기준이라 px로 */
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.78);
+}
+@media (max-width: 760px) {
+  .login-story .login-mascot {
+    padding: 8px;
+  }
+}
