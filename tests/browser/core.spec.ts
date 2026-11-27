@@ -212,6 +212,12 @@ test("project → photo record with mood chips → project chat → closing comm
   await page.waitForURL(/\/letters\/[^/]+$/, { timeout: 30000 });
   await expect(page.getByText("이 기간 네 마음 · 뿌듯해요 1번")).toBeVisible();
   await page.goto("/");
+  // 종료한 프로젝트는 피드 프로젝트 칩에서 빠지고, 기록은 그대로 보인다
+  await expect(
+    page.getByRole("group", { name: "프로젝트 태그" }).getByRole("button", {
+      name: "인터뷰연습",
+    }),
+  ).toHaveCount(0);
   await expect(
     page.getByRole("img", { name: "함께 질문을 바꾼 날", exact: true }),
   ).toBeVisible();

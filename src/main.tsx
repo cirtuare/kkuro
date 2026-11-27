@@ -385,7 +385,8 @@ function Feed() {
         >
           {[
             { id: "", name: "모든 프로젝트" },
-            ...(projectTags?.items ?? []),
+            // 종료한 프로젝트는 칩에서 뺀다 (기록은 '모든 프로젝트'에 그대로 보인다)
+            ...(projectTags?.items ?? []).filter((t: Tag) => !t.ended),
           ].map((t: Tag) => (
             <button
               key={t.id}
