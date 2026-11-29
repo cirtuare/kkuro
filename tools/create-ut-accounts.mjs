@@ -1,12 +1,13 @@
 // UT 계정 생성: Supabase 관리자 API로 이메일 사용자를 만들고, 더미·친구는 앱에 가입(+더미는 시드)한다.
 //
 //   node --env-file=.env tools/create-ut-accounts.mjs [--dry-run] [--url https://...]
+//   node --env-file=.env tools/create-ut-accounts.mjs --extra   # 예비 계정(신규 2·더미 2·친구 1)을 기존 파일에 이어 붙인다
 //
 // 서버가 UT_EMAIL_LOGIN=true 로 배포돼 있어야 앱 가입이 된다. 사용자에는 app_metadata.kkuro_ut=true 표식이
 // 들어가고(관리자만 쓸 수 있음), 결과(이메일·비밀번호)는 ut-accounts.local.json(gitignore)에만 저장한다.
 // 관리자 키·세션 쿠키·비밀번호는 콘솔에 출력하지 않는다.
 import { randomBytes } from "node:crypto";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { seed } from "./seed-ut-account.mjs";
 
 const OUT = new URL("../ut-accounts.local.json", import.meta.url);
@@ -16,6 +17,14 @@ const ROLES = [
   { role: "ut-dummy-1", app: "seed", nickname: "UT 더미 1" },
   { role: "ut-dummy-2", app: "seed", nickname: "UT 더미 2" },
   { role: "ut-friend", app: "signup", nickname: "꾸로친구" },
+];
+// --extra: 안 될 때를 대비한 예비. 기존 계정·파일은 건드리지 않고 이어 붙인다.
+const EXTRA = [
+  { role: "ut-new-3", app: "none" },
+  { role: "ut-new-4", app: "none" },
+  { role: "ut-dummy-3", app: "seed", nickname: "UT 더미 3" },
+  { role: "ut-dummy-4", app: "seed", nickname: "UT 더미 4" },
+  { role: "ut-friend-2", app: "signup", nickname: "꾸로친구2" },
 ];
 const email = (role) => `${role}@kkuro-ut.example.com`;
 // 사람이 옮겨 적기 쉬운 16자(혼동 문자 제외) + 숫자·기호 하나씩
@@ -28,6 +37,8 @@ const password = () => {
 
 const args = process.argv.slice(2);
 const dry = args.includes("--dry-run");
+const extra = args.includes("--extra");
+const WANT = extra ? EXTRA : ROLES;
 const urlArg = args.indexOf("--url");
 const appUrl = (
   urlArg >= 0 ? args[urlArg + 1] : "https://kkuro.cirtuare.workers.dev"
@@ -37,7 +48,7 @@ const { SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_STORAGE_KEY } = process.env;
 try {
   if (dry) {
     console.log(`대상 앱: ${appUrl}`);
-    for (const r of ROLES)
+    for (const r of WANT)
       console.log(
         `- ${r.role} <${email(r.role)}>  앱: ${{ none: "가입 안 함", seed: "가입 + 시드", signup: "가입만" }[r.app]}`,
       );
@@ -48,9 +59,13 @@ try {
     throw new Error(
       "SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_STORAGE_KEY 가 필요해요(--env-file=.env).",
     );
-  if (existsSync(OUT))
+  if (!extra && existsSync(OUT))
     throw new Error(
-      "ut-accounts.local.json 이 이미 있어요. 덮어쓰지 않고 중단해요.",
+      "ut-accounts.local.json 이 이미 있어요. 덮어쓰지 않고 중단해요. (예비 계정은 --extra)",
+    );
+  if (extra && !existsSync(OUT))
+    throw new Error(
+      "ut-accounts.local.json 이 없어요. --extra 는 기본 계정을 만든 뒤에 써요.",
     );
 
   const config = await (await fetch(`${appUrl}/api/auth/config`)).json();
@@ -77,20 +92,27 @@ try {
   };
 
   // 1) 파일을 먼저 만든다: 도중에 실패해도 만든 계정의 비밀번호를 잃지 않는다. 'wx' 는 이미 있으면 실패.
-  const accounts = ROLES.map((r) => ({
+  const existing = extra ? JSON.parse(readFileSync(OUT, "utf8")) : [];
+  const have = new Set(existing.map((a) => a.role));
+  const fresh = WANT.filter((r) => !have.has(r.role)).map((r) => ({
     ...r,
     email: email(r.role),
     password: password(),
     supabaseId: null,
     appUserId: null,
   }));
+  if (!fresh.length) {
+    console.log("이미 모두 만들어져 있어요. 할 일이 없어요.");
+    process.exit(0);
+  }
+  const accounts = [...existing, ...fresh];
   const save = () =>
     writeFileSync(OUT, JSON.stringify(accounts, null, 2) + "\n", {
       mode: 0o600,
     });
-  writeFileSync(OUT, "[]\n", { flag: "wx", mode: 0o600 });
+  if (!extra) writeFileSync(OUT, "[]\n", { flag: "wx", mode: 0o600 });
 
-  for (const a of accounts) {
+  for (const a of fresh) {
     const u = await admin("/auth/v1/admin/users", {
       method: "POST",
       body: JSON.stringify({
@@ -106,7 +128,7 @@ try {
   }
 
   // 2) 더미·친구: 비밀번호 로그인 → access_token 을 증명으로 앱 가입 → 세션 쿠키로 시드
-  for (const a of accounts.filter((x) => x.app !== "none")) {
+  for (const a of fresh.filter((x) => x.app !== "none")) {
     const t = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
       method: "POST",
       headers: {
