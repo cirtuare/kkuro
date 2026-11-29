@@ -55,6 +55,9 @@ test("ending a project writes a project growth letter once; no public link remai
   const tag = (
     await call("POST", "/tags", { name: "물길" }, alice.cookie)
   ).json().tag;
+  const other = (
+    await call("POST", "/tags", { name: "동아리" }, alice.cookie)
+  ).json().tag;
   const end = (id = tag.id, who = alice) =>
     call("POST", `/me/projects/${id}/end`, {}, who.cookie);
   // 기록이 없으면 422로 알려 주고 종료되지 않는다
@@ -94,6 +97,12 @@ test("ending a project writes a project growth letter once; no public link remai
   ).json().projects[0];
   assert.equal(project.ended, true);
   assert.ok(project.endedAt);
+  // 피드 칩·기록 폼이 읽는 /tags 도 종료 여부를 알려 줘야 한다 (진행 중인 태그는 false)
+  const tags = (
+    await call("GET", "/tags?limit=100", undefined, alice.cookie)
+  ).json().items;
+  assert.equal(tags.find((x) => x.id === tag.id).ended, true);
+  assert.equal(tags.find((x) => x.id === other.id).ended, false);
   // 다시 종료하면 409, 편지는 하나뿐이고 월간 편지 계산에 섞이지 않는다
   assert.equal((await end()).statusCode, 409);
   const letters = (

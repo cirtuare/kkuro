@@ -451,7 +451,9 @@ export async function createApp(options = {}) {
           (t) =>
             (t.ownerId === req.user.id || visible.has(t.id)) &&
             t.name.toLocaleLowerCase().includes(q),
-        ),
+        )
+        // 피드 칩·기록 폼이 종료한 프로젝트를 걸러내는 데 쓴다 (/me/projects 와 같은 규칙)
+        .map((t) => ({ ...t, ended: !!t.endedAt })),
       req.query,
       "name",
       "asc",
