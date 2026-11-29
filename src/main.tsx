@@ -68,6 +68,16 @@ function Login({ onLogin }: { onLogin: (u: User | null) => void }) {
   const [client, setClient] = useState<SupabaseClient>();
   const authClient = useRef<SupabaseClient | null>(null);
   const callbackStarted = useRef(false);
+  // 계정이 있으면 로그인, 없으면 가입 (카카오와 UT 이메일 로그인이 같이 쓴다)
+  async function loginOrSignup(accountProof: string) {
+    try {
+      return await api("/auth/login", "POST", { accountProof });
+    } catch (err) {
+      if (!(err instanceof ApiError) || err.code !== "ACCOUNT_NOT_FOUND")
+        throw err;
+      return api("/auth/signup", "POST", { accountProof });
+    }
+  }
   useEffect(() => {
     if (!config?.configured) return;
     authClient.current ??= createClient(
@@ -123,16 +133,7 @@ function Login({ onLogin }: { onLogin: (u: User | null) => void }) {
           onLogin(null);
           return;
         }
-        let result;
-        try {
-          result = await api("/auth/login", "POST", { accountProof });
-        } catch (err) {
-          if (!(err instanceof ApiError) || err.code !== "ACCOUNT_NOT_FOUND")
-            throw err;
-          result = await api("/auth/signup", "POST", {
-            accountProof,
-          });
-        }
+        const result = await loginOrSignup(accountProof);
         onLogin(result.user);
       } catch (err) {
         setError((err as Error).message);
@@ -147,6 +148,33 @@ function Login({ onLogin }: { onLogin: (u: User | null) => void }) {
       }
     })();
   }, [client, onLogin]);
+  // UT 참가자 계정: 이메일·비밀번호로 Supabase 로그인 → 같은 증명 흐름. 서버가 표식 있는 계정만 받는다.
+  async function utLogin(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!client) return;
+    const form = new FormData(e.currentTarget);
+    setBusy(true);
+    setError("");
+    try {
+      const { data, error: authError } = await client.auth.signInWithPassword({
+        email: String(form.get("email") ?? "").trim(),
+        password: String(form.get("password") ?? ""),
+      });
+      if (authError || !data.session)
+        throw Error("이메일이나 비밀번호를 확인해주세요.");
+      const result = await loginOrSignup(data.session.access_token);
+      onLogin(result.user);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      // 앱은 자체 HttpOnly 세션을 쓰므로 임시 Supabase 세션은 버린다 (카카오 경로와 같다)
+      await client.auth.signOut({ scope: "local" }).catch(() => undefined);
+      for (const key of Object.keys(sessionStorage))
+        if (key === "kkuro-oauth" || key.startsWith("kkuro-oauth-"))
+          sessionStorage.removeItem(key);
+      setBusy(false);
+    }
+  }
   async function kakaoLogin() {
     if (!client) return;
     setBusy(true);
@@ -215,6 +243,30 @@ function Login({ onLogin }: { onLogin: (u: User | null) => void }) {
           <p className="helper" role="status">
             카카오 로그인을 준비하고 있어요. 조금만 기다려주세요.
           </p>
+        )}
+        {config?.utEmailLogin && (
+          <form className="ut-login" onSubmit={utLogin}>
+            <p>UT 참가자 계정으로 시작</p>
+            <input
+              name="email"
+              type="email"
+              autoComplete="username"
+              placeholder="이메일"
+              aria-label="UT 계정 이메일"
+              required
+            />
+            <input
+              name="password"
+              type="password"
+              autoComplete="current-password"
+              placeholder="비밀번호"
+              aria-label="UT 계정 비밀번호"
+              required
+            />
+            <Button secondary type="submit" disabled={busy || !client}>
+              UT 계정으로 로그인
+            </Button>
+          </form>
         )}
         {config?.devAuth && (
           <div className="demo-entry">

@@ -3872,3 +3872,17 @@ img.avatar[src$="/kkuro.svg"] {
     padding: 8px;
   }
 }
+
+/* UT 이메일 로그인 (서버 UT_EMAIL_LOGIN 이 켜졌을 때만 보인다) */
+.ut-login {
+  display: grid;
+  gap: 10px;
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+.ut-login p {
+  margin: 0;
+  font-size: 14px;
+  color: var(--muted);
+}

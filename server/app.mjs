@@ -98,7 +98,9 @@ export async function createApp(options = {}) {
       string(token, "계정 증명", 12000, 1),
     );
     if (error) fail(401, "INVALID_PROOF", "카카오 로그인을 다시 진행해주세요.");
-    return accountSubject(data.user);
+    return accountSubject(data.user, {
+      utEmailLogin: options.utEmailLogin === true,
+    });
   }
   app.addHook("onRequest", async (req, reply) => {
     reply
@@ -253,6 +255,8 @@ export async function createApp(options = {}) {
       return {
         devAuth,
         configured,
+        // UT 기간에만 켜는 이메일 로그인(표식이 있는 계정만 서버가 받는다)
+        utEmailLogin: options.utEmailLogin === true,
         supabaseUrl: supabaseUrl ?? null,
         supabaseKey: supabaseKey ?? null,
       };

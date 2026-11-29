@@ -15,6 +15,7 @@ export class KkuroDatabase extends DurableObject {
         app: requestRouter(),
         production: true,
         devAuth: false,
+        utEmailLogin: env.UT_EMAIL_LOGIN === "true",
         origin: env.APP_ORIGIN,
         supabaseUrl: env.SUPABASE_URL,
         supabaseKey: env.SUPABASE_ANON_KEY,

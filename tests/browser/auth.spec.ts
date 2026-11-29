@@ -145,3 +145,127 @@ test("cancelled OAuth callback cleans URL and permits another login", async ({
     page.getByRole("button", { name: "카카오 로그인" }),
   ).toBeEnabled();
 });
+
+const utConfig = (utEmailLogin?: boolean) => ({
+  configured: true,
+  devAuth: false,
+  ...(utEmailLogin === undefined ? {} : { utEmailLogin }),
+  supabaseUrl: authUrl,
+  supabaseKey: "sb_publishable_test",
+});
+async function loggedOut(page: import("@playwright/test").Page) {
+  await page.route("**/api/me", (route) =>
+    route.fulfill({
+      status: 401,
+      json: { error: { code: "AUTH_REQUIRED", message: "로그인" } },
+    }),
+  );
+  await page.route("**/api/me/onboarding", (route) =>
+    route.fulfill({ json: { enabled: false, status: "disabled" } }),
+  );
+}
+
+test("UT email login form is hidden unless the server enables it", async ({
+  page,
+}) => {
+  await loggedOut(page);
+  await page.route("**/api/auth/config", (route) =>
+    route.fulfill({ json: utConfig() }),
+  );
+  await page.goto("/");
+  await expect(
+    page.getByRole("button", { name: "카카오 로그인" }),
+  ).toBeVisible();
+  await expect(page.getByLabel("UT 계정 이메일")).toHaveCount(0);
+  // 서버가 명시적으로 꺼도 마찬가지
+  await page.route("**/api/auth/config", (route) =>
+    route.fulfill({ json: utConfig(false) }),
+  );
+  await page.reload();
+  await expect(page.getByLabel("UT 계정 이메일")).toHaveCount(0);
+});
+
+test("UT email login signs in with Supabase password auth and sends that token as the proof", async ({
+  page,
+}) => {
+  await loggedOut(page);
+  await page.route("**/api/auth/config", (route) =>
+    route.fulfill({ json: utConfig(true) }),
+  );
+  let passwordGrant: Record<string, string> | undefined;
+  await page.route(`${authUrl}/auth/v1/token**`, async (route) => {
+    passwordGrant = route.request().postDataJSON();
+    await route.fulfill({
+      json: {
+        access_token: "ut-access-token",
+        token_type: "bearer",
+        expires_in: 3600,
+        refresh_token: "r",
+        user: { id: "ut-user", email: "ut-1@example.com" },
+      },
+    });
+  });
+  await page.route(`${authUrl}/auth/v1/logout**`, (route) =>
+    route.fulfill({ status: 204 }),
+  );
+  const proofs: string[] = [];
+  await page.route("**/api/auth/login", async (route) => {
+    proofs.push(route.request().postDataJSON().accountProof);
+    await route.fulfill({
+      status: 404,
+      json: {
+        error: { code: "ACCOUNT_NOT_FOUND", message: "가입을 완료해주세요." },
+      },
+    });
+  });
+  await page.route("**/api/auth/signup", async (route) => {
+    proofs.push(route.request().postDataJSON().accountProof);
+    await route.fulfill({ status: 201, json: { user } });
+  });
+  await page.goto("/");
+  await page.getByLabel("UT 계정 이메일").fill("ut-1@example.com");
+  await page.getByLabel("UT 계정 비밀번호").fill("pw-for-test");
+  await page.getByRole("button", { name: "UT 계정으로 로그인" }).click();
+  // 처음 오는 계정이라 login 이 404 → signup, 두 호출 모두 Supabase 액세스 토큰을 증명으로 쓴다
+  await expect
+    .poll(() => proofs)
+    .toEqual(["ut-access-token", "ut-access-token"]);
+  expect(passwordGrant).toMatchObject({
+    email: "ut-1@example.com",
+    password: "pw-for-test",
+  });
+  // 임시 Supabase 세션은 남기지 않는다 (카카오 경로와 같다)
+  expect(
+    await page.evaluate(() =>
+      Object.keys(sessionStorage).filter((k) => k.startsWith("kkuro-oauth")),
+    ),
+  ).toEqual([]);
+});
+
+test("UT email login shows a plain message for a wrong password", async ({
+  page,
+}) => {
+  await loggedOut(page);
+  await page.route("**/api/auth/config", (route) =>
+    route.fulfill({ json: utConfig(true) }),
+  );
+  await page.route(`${authUrl}/auth/v1/token**`, (route) =>
+    route.fulfill({
+      status: 400,
+      json: {
+        error: "invalid_grant",
+        error_description: "Invalid login credentials",
+      },
+    }),
+  );
+  await page.route(`${authUrl}/auth/v1/logout**`, (route) =>
+    route.fulfill({ status: 204 }),
+  );
+  await page.goto("/");
+  await page.getByLabel("UT 계정 이메일").fill("ut-1@example.com");
+  await page.getByLabel("UT 계정 비밀번호").fill("wrong");
+  await page.getByRole("button", { name: "UT 계정으로 로그인" }).click();
+  await expect(page.getByRole("alert")).toContainText(
+    "이메일이나 비밀번호를 확인해주세요.",
+  );
+});
