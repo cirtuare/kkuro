@@ -562,6 +562,16 @@ function SourceForm({
     )
       setKeepUploads([onboarding.uploadId]);
   }, [guided, onboarding?.uploadId]);
+  // 저장 단계에서 새로고침하면 고른 기분이 사라져 저장도 기분 선택도 막힌다 → 기분 단계로 되돌린다
+  useEffect(() => {
+    if (guided && onboarding.step === "save" && !moods.length)
+      void api<OnboardingState>("/me/onboarding", "PATCH", {
+        action: "stage",
+        step: "mood",
+      })
+        .then(onOnboardingChange)
+        .catch(() => {});
+  }, [guided, onboarding?.step, moods.length, onOnboardingChange]);
   useEffect(() => {
     if (sourceId)
       api(`/${plural}/${sourceId}`)
@@ -1855,6 +1865,44 @@ function App() {
       );
     }
   }, [pathname, query]);
+  // 글자 입력 중(키보드가 올라온 동안)에는 html 에 kb-open 을 붙여 하단 탭 바를 숨긴다.
+  // 아이폰은 키보드 위로 탭 바가 떠올라 화면 중간에 걸린다. 터치 기기에서는 입력칸을 키보드 위로 끌어올린다.
+  useEffect(() => {
+    const isText = (el: EventTarget | null) =>
+      el instanceof HTMLElement &&
+      el.matches(
+        "textarea, input:not([type=file], [type=radio], [type=checkbox], [type=button], [type=submit], [type=range])",
+      );
+    const root = document.documentElement;
+    let timer = 0;
+    const open = (e: FocusEvent) => {
+      if (!isText(e.target)) return;
+      window.clearTimeout(timer);
+      root.classList.add("kb-open");
+      if (matchMedia("(pointer: coarse)").matches)
+        window.setTimeout(() => {
+          if (document.activeElement === e.target)
+            (e.target as HTMLElement).scrollIntoView({
+              block: "center",
+              behavior: "smooth",
+            });
+        }, 350);
+    };
+    // 탭 바를 바로 되살리면 방금 누르던 버튼(게시·저장 등)을 가로채므로 잠깐 늦춘다
+    const close = (e: FocusEvent) => {
+      if (isText(e.relatedTarget)) return;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => root.classList.remove("kb-open"), 300);
+    };
+    document.addEventListener("focusin", open);
+    document.addEventListener("focusout", close);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("focusin", open);
+      document.removeEventListener("focusout", close);
+      root.classList.remove("kb-open");
+    };
+  }, []);
   const acceptOnboarding = useCallback((state: OnboardingState) => {
     setOnboarding(state);
     setOnboardingError("");

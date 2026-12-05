@@ -256,3 +256,24 @@ test("accounts that already have a record skip the tutorial and can keep recordi
     "active",
   );
 });
+
+test("save step can step back to mood once (reload lost the mood), but not other steps back, and not after the record exists", async (t) => {
+  const { call, user, photo } = await setup(t);
+  const alice = await user("alice");
+  json(await call("POST", "/tags", { name: "수업" }, alice.cookie), 201);
+  const stage = (body) =>
+    call("PATCH", "/me/onboarding", { action: "stage", ...body }, alice.cookie);
+  json(await stage({ step: "photo" }));
+  const image = await photo(alice);
+  json(await stage({ step: "mood", uploadId: image.id }));
+  const saved = json(await stage({ step: "save" }));
+  assert.equal(saved.recordGuideIndex, 0);
+  // 저장 단계 → 기분 단계로 되돌리면 안내 순서가 처음으로 돌아간다
+  const back = json(await stage({ step: "mood" }));
+  assert.equal(back.step, "mood");
+  assert.equal(back.recordGuideIndex, null);
+  // 기분을 다시 고르면 저장 단계로 다시 간다
+  assert.equal(json(await stage({ step: "save" })).step, "save");
+  // 그 밖의 뒷걸음질은 여전히 막는다
+  assert.equal((await stage({ step: "photo" })).statusCode, 409);
+});

@@ -3886,3 +3886,19 @@ img.avatar[src$="/kkuro.svg"] {
   font-size: 14px;
   color: var(--muted);
 }
+
+/* 글자 입력 중에는 하단 탭 바를 숨긴다 (아이폰에서 키보드 위로 탭 바가 떠오르는 문제) */
+@media (max-width: 760px) {
+  .kb-open .main-nav {
+    display: none;
+  }
+}
+
+/* 아이폰 사파리는 16px 미만 입력칸에 포커스하면 화면을 확대한다 → 확대되면 안내 하이라이트와 레이아웃이 어긋난다 */
+@media (max-width: 760px) {
+  input,
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
+}

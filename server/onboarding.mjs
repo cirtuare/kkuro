@@ -149,7 +149,13 @@ export function onboarding(store, d, { enabled = true } = {}) {
         return view(user);
       }
       const step = choice(body.step, MAIN_STEPS, "온보딩 단계");
-      if (rank(step) < rank(state.step) || rank(step) > rank(state.step) + 1)
+      // 저장 단계에서 새로고침하면 화면에 고른 기분이 사라지므로, 기록 저장 전에는 기분 단계로 한 칸 되돌릴 수 있다
+      const backToMood =
+        step === "mood" && state.step === "save" && !state.recordId;
+      if (
+        !backToMood &&
+        (rank(step) < rank(state.step) || rank(step) > rank(state.step) + 1)
+      )
         fail(409, "ONBOARDING_STEP", "온보딩 단계를 다시 확인해주세요.");
       if (step === "start" && state.step === "project" && !hasTag(user))
         fail(409, "ONBOARDING_PROJECT", "먼저 프로젝트를 하나 만들어주세요.");
@@ -171,6 +177,7 @@ export function onboarding(store, d, { enabled = true } = {}) {
       if (step === "save" && !state.uploadId)
         fail(409, "ONBOARDING_PHOTO", "먼저 사진을 선택해주세요.");
       if (step === "save" && state.step === "mood") patch.recordGuideIndex = 0;
+      if (backToMood) patch.recordGuideIndex = null;
       state = store.save(state, patch, { bump: false });
       return view(user);
     });

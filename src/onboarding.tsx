@@ -61,6 +61,30 @@ export function GuidedSpotlight({
   const [cornerRadius, setCornerRadius] = useState(16);
   const [tip, setTip] = useState({ left: 16, top: 16, above: false });
   const advancing = useRef(false);
+  // 안내 대상 안의 입력칸에 글자를 치는 동안은 어둡게 가리지 않는다 (키보드가 올라오면 좌표가 어긋나 엉뚱한 곳을 비춘다)
+  const [typing, setTyping] = useState(false);
+  useEffect(() => {
+    const sync = () => {
+      const el = document.activeElement;
+      const t = targetElement ?? document.querySelector<HTMLElement>(selector);
+      setTyping(
+        !!t &&
+          el instanceof HTMLElement &&
+          t.contains(el) &&
+          el.matches(
+            "textarea, input:not([type=file], [type=radio], [type=checkbox], [type=button], [type=submit])",
+          ),
+      );
+    };
+    const later = () => window.setTimeout(sync, 0);
+    sync();
+    document.addEventListener("focusin", sync);
+    document.addEventListener("focusout", later);
+    return () => {
+      document.removeEventListener("focusin", sync);
+      document.removeEventListener("focusout", later);
+    };
+  }, [selector, targetElement]);
   useEffect(() => {
     let target: HTMLElement | null = null;
     let observer: ResizeObserver | undefined;
@@ -78,7 +102,9 @@ export function GuidedSpotlight({
         target = next;
         initialScrollDone = false;
         target.setAttribute("data-spotlight-active", "true");
-        target.focus({ preventScroll: true });
+        // 대상 안의 입력칸에 이미 글자를 치는 중이면 포커스를 빼앗지 않는다
+        if (!next.contains(document.activeElement))
+          target.focus({ preventScroll: true });
         observer?.disconnect();
         observer = new ResizeObserver(() => schedule());
         observer.observe(target);
@@ -280,6 +306,10 @@ export function GuidedSpotlight({
     });
     window.addEventListener("resize", schedule);
     window.addEventListener("scroll", schedule, true);
+    // 아이폰은 키보드가 열리고 닫혀도 window resize 가 오지 않아 visualViewport 로 다시 잰다
+    const vv = window.visualViewport;
+    vv?.addEventListener("resize", schedule);
+    vv?.addEventListener("scroll", schedule);
     const trapTab = (event: KeyboardEvent) => {
       if (!required || event.key !== "Tab") return;
       event.preventDefault();
@@ -295,6 +325,8 @@ export function GuidedSpotlight({
       observer?.disconnect();
       window.removeEventListener("resize", schedule);
       window.removeEventListener("scroll", schedule, true);
+      vv?.removeEventListener("resize", schedule);
+      vv?.removeEventListener("scroll", schedule);
       window.removeEventListener("keydown", trapTab, true);
       target?.removeAttribute("data-spotlight-active");
     };
@@ -340,6 +372,7 @@ export function GuidedSpotlight({
     targetElement,
   ]);
 
+  if (typing) return null;
   const x = rect?.left ?? 0;
   const y = rect?.top ?? 0;
   const viewportWidth = window.innerWidth;

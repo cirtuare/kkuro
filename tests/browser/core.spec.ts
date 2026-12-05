@@ -277,3 +277,101 @@ test("onboarding project step works on a phone: the name sheet's create button i
     "첫 기록을 남겨볼까",
   );
 });
+
+// 휴대폰 화면에서 첫 기록 튜토리얼을 '모든 안내 넘기기 → 저장 단계'까지 진행해 둔 상태를 만든다
+async function phoneAtSaveStep(page: import("@playwright/test").Page) {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const signup = await page.request.fetch("/api/auth/signup", {
+    method: "POST",
+    data: { accountProof: `browser-kb-${Date.now()}`, nickname: "수민" },
+    headers: { origin: "http://127.0.0.1:4173" },
+  });
+  expect(signup.ok(), await signup.text()).toBeTruthy();
+  await page.goto("/");
+  await page.getByRole("button", { name: "프로젝트 관리" }).click();
+  await page.getByRole("button", { name: "새 프로젝트", exact: true }).click();
+  await page.getByLabel("프로젝트 이름").fill("인터뷰연습");
+  await page.getByRole("button", { name: "만들기" }).click();
+  await page
+    .getByRole("button", { name: "오늘 기억에 남았던 순간은?" })
+    .click();
+  await page
+    .locator("input[type=file]")
+    .setInputFiles(path.resolve("public/demo/interview.png"));
+  await expect(page.locator('[data-onboarding-target="mood"]')).toBeVisible();
+  await page.getByRole("button", { name: "뿌듯해요", exact: true }).click();
+}
+
+test("phone: typing in the caption step hides the dim overlay and the bottom tab bar", async ({
+  page,
+}) => {
+  await phoneAtSaveStep(page);
+  await advanceRequiredGuide(page, "record-skills", "record-caption");
+  // 키보드가 올라오는 순간(입력칸 포커스): 하이라이트가 엉뚱한 곳을 비추거나 탭 바가 키보드 위로 뜨면 안 된다
+  await page.getByPlaceholder("어떤 순간이었어?").focus();
+  await expect(page.locator(".main-nav")).toBeHidden();
+  await expect(page.locator(".spotlight-scrim")).toHaveCount(0);
+  // 입력이 끝나 포커스가 빠지면 안내와 탭 바가 돌아온다
+  await page.getByPlaceholder("어떤 순간이었어?").blur();
+  await expect(page.locator(".main-nav")).toBeVisible();
+  await expect(page.locator(".spotlight-scrim")).toHaveCount(1);
+});
+
+test("phone: reloading at the save step does not leave the tutorial stuck without a mood", async ({
+  page,
+}) => {
+  await phoneAtSaveStep(page);
+  await advanceRequiredGuide(page, "record-skills", "record-caption");
+  await advanceRequiredGuide(page, "record-caption", "record-project");
+  await advanceRequiredGuide(page, "record-project", "record-friends");
+  await advanceRequiredGuide(page, "record-friends", "save");
+  // 나갔다 다시 들어오면 고른 기분(화면 안의 값)은 사라지지만 서버는 '저장 단계'로 기억한다
+  await page.reload();
+  const mood = page.getByRole("button", { name: "뿌듯해요", exact: true });
+  await expect(mood).toBeVisible();
+  // 기분 칩이 오버레이에 가려지지 않아 다시 고를 수 있어야 한다
+  await expect
+    .poll(() =>
+      mood.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return (
+          document
+            .elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
+            ?.closest("button") === el
+        );
+      }),
+    )
+    .toBe(true);
+  await mood.click();
+  await advanceRequiredGuide(page, "record-skills", "record-caption");
+  await advanceRequiredGuide(page, "record-caption", "record-project");
+  await advanceRequiredGuide(page, "record-project", "record-friends");
+  await advanceRequiredGuide(page, "record-friends", "save");
+  await page.getByRole("button", { name: "기록에 저장하기" }).click();
+  await expect(
+    page.getByRole("heading", { name: "기록 상세", exact: true }),
+  ).toBeVisible();
+});
+
+test("phone: every text field is at least 16px so iOS does not zoom the page on focus", async ({
+  page,
+}) => {
+  await phoneAtSaveStep(page);
+  await advanceRequiredGuide(page, "record-skills", "record-caption");
+  // 아이폰 사파리는 16px 미만 입력칸에 포커스하면 화면을 확대해 하이라이트·레이아웃이 어긋난다
+  const small = await page.evaluate(() =>
+    Array.from(document.querySelectorAll("input, textarea, select"))
+      .filter(
+        (el) =>
+          !["file", "radio", "checkbox", "hidden"].includes(
+            (el as HTMLInputElement).type,
+          ),
+      )
+      .map((el) => ({
+        el: el.tagName + "." + (el as HTMLElement).className,
+        px: Number.parseFloat(getComputedStyle(el).fontSize),
+      }))
+      .filter((x) => x.px < 16),
+  );
+  expect(small).toEqual([]);
+});
