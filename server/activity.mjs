@@ -452,20 +452,18 @@ export function activity({
     );
     return l && store.save(l, { automatic: true, period }, { bump: false });
   }
-  // 프로젝트 종료 편지: 그 태그가 달린 내 기록·결과물만 근거로 쓴다. 기록이 없으면 422
+  // 프로젝트 종료 편지: 그 태그가 달린 내 기록·결과물만 근거로 쓴다. 결과물에는 감정·회고가 없어 과정 기록이 하나는 있어야 하고, 없으면 422
   function projectLetter(user, tag) {
-    const dates = [...store.list("record"), ...store.list("artifact")]
-      .filter(
-        (s) =>
-          s.ownerId === user.id && !s.deletedAt && s.tagIds?.includes(tag.id),
-      )
-      .map((s) => s.activityDate)
-      .sort();
-    if (!dates.length)
+    const mine = [...store.list("record"), ...store.list("artifact")].filter(
+      (s) =>
+        s.ownerId === user.id && !s.deletedAt && s.tagIds?.includes(tag.id),
+    );
+    const dates = mine.map((s) => s.activityDate).sort();
+    if (!mine.some((s) => s.kind === "record"))
       fail(
         422,
         "NO_EVIDENCE",
-        "이 프로젝트에 남긴 기록이 없어서 성장 편지를 쓸 수 없어요. 기록을 남긴 뒤 종료해주세요.",
+        "이 프로젝트에 남긴 과정 기록이 없어서 성장 편지를 쓸 수 없어요. 결과물만으로는 편지에 담을 이야기가 부족해요. 과정 기록을 남긴 뒤 종료해주세요.",
       );
     const p = preferences(user);
     const l = letter(user, {

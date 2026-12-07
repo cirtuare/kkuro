@@ -130,3 +130,49 @@ test("ending a project writes a project growth letter once; no public link remai
       404,
     );
 });
+
+test("a project with only artifacts cannot be ended: the letter needs process records", async (t) => {
+  const { app, call, user, record } = await setup(t);
+  const alice = await user("alice");
+  const tag = (
+    await call("POST", "/tags", { name: "발표" }, alice.cookie)
+  ).json().tag;
+  const end = () =>
+    call("POST", `/me/projects/${tag.id}/end`, {}, alice.cookie);
+  const art = await call(
+    "POST",
+    "/artifacts",
+    {
+      title: "발표 자료",
+      url: "https://example.com",
+      activityDate: "2026-11-06",
+      tagIds: [tag.id],
+    },
+    alice.cookie,
+  );
+  assert.equal(art.statusCode, 201, art.body);
+  // 결과물만으로는 편지에 쓸 이야기가 없어 종료되지 않고, 이유를 알려 준다
+  const none = await end();
+  assert.equal(none.statusCode, 422, none.body);
+  assert.match(none.json().error.message, /과정 기록/);
+  assert.equal(
+    (await call("GET", "/me/projects", undefined, alice.cookie)).json()
+      .projects[0].ended,
+    false,
+  );
+  // 과정 기록을 하나 남기면 종료되고, 결과물도 근거로 함께 들어간다
+  await record(alice, { tagIds: [tag.id], activityDate: "2026-11-07" });
+  const done = await end();
+  assert.equal(done.statusCode, 201, done.body);
+  await app.drain?.();
+  const { letter } = (
+    await call(
+      "GET",
+      `/letters/${done.json().letterId}`,
+      undefined,
+      alice.cookie,
+    )
+  ).json();
+  assert.equal(letter.status, "ready");
+  assert.equal(letter.from, "2026-11-06");
+});
