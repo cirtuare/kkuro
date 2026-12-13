@@ -32,7 +32,7 @@
 
 ## 검증과 운영 한계
 
-배포: https://kkuro.cirtuare.workers.dev — 버전 `62f381fd-d1b2-4b71-a480-122018ea1e32`. Node 69건, Fetch 56건, workerd 9건, 브라우저 10건과 TypeScript/빌드가 통과했습니다. OpenRouter 키는 Cloudflare Secret으로 저장하고, 공개 설정·브라우저 번들에 포함되지 않는지 확인합니다.
+배포: https://kkuro.cirtuare.workers.dev — 버전 `3a4f19cb-02dc-434e-ad1e-b8e5477cf666`. Node 69건, Fetch 56건, workerd 9건, 브라우저 10건과 TypeScript/빌드가 통과했습니다. OpenRouter 키는 Cloudflare Secret으로 저장하고, 공개 설정·브라우저 번들에 포함되지 않는지 확인합니다.
 
 2026-11-05 등록된 OpenRouter 키와 운영 모델로 합성 기록의 실제 질문(3개)·성장 편지(2문단) 호출을 통과했습니다. 구조화 응답·허용된 근거 ID를 검증했으며 실제 사용자 자료는 보내지 않았습니다. 이 검증은 모든 사용자 기록에서의 문장 품질을 보장하지 않습니다.
 
