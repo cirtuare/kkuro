@@ -1451,10 +1451,6 @@ summary {
   background: var(--primary);
   color: white;
 }
-.sheet:has(.sheet-head) {
-  max-height: 85dvh;
-  overflow-y: auto;
-}
 .sheet > .button {
   width: 100%;
   margin-top: 8px;

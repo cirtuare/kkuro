@@ -21,3 +21,4 @@ jobs:
         with:
           name: ui-screenshots
           path: design/screenshots
+          retention-days: 7

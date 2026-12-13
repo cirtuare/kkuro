@@ -297,6 +297,8 @@ async function phoneAtSaveStep(page: import("@playwright/test").Page) {
   await page
     .getByRole("button", { name: "오늘 기억에 남았던 순간은?" })
     .click();
+  // 앱이 '사진 단계'로 서버에 알린 뒤에 사진을 올려야 단계 순서가 맞는다 (서버가 느리면 안 기다리고 올릴 때 꼬인다)
+  await expect(page.locator('[data-onboarding-target="photo"]')).toBeVisible();
   await page
     .locator("input[type=file]")
     .setInputFiles(path.resolve("public/demo/interview.png"));
