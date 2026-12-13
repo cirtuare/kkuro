@@ -11,12 +11,44 @@ export function requireAiConsent(store, user) {
       "AI를 쓰려면 먼저 동의가 필요해요. 직접 작성은 계속할 수 있어요.",
     );
 }
+// AI 사용 예산: 영구 누적(마이크로달러, $1 = 1,000,000). 호출 한 번의 비용은 종류별 추정치를 미리 잡는다.
+// 진짜 하드 스톱은 OpenRouter 키의 크레딧 한도이고, 이 값은 한 사람이 전체를 소진하지 못하게 하는 앱 쪽 선이다.
+// ponytail: 실제 토큰 사용량 대신 추정치(편지 > 대화 > 질문 순). 실측이 필요해지면 응답의 usage 를 합산한다.
+export const AI_CAPS = { user: 150_000, total: 3_000_000 };
+export const LETTER_COST = 15_000;
+const ALL = "*";
+const spentOf = (db, key) =>
+  db.prepare("SELECT micro FROM ai_spend WHERE userId=?").get(key)?.micro ?? 0;
+export function assertAiRoom(store, user, cost = LETTER_COST) {
+  const caps = store.aiCaps ?? AI_CAPS,
+    { db } = store;
+  if (spentOf(db, ALL) + cost > caps.total)
+    fail(
+      503,
+      "AI_BUDGET_EXHAUSTED",
+      "AI 사용 예산을 모두 사용했어요. 직접 작성은 계속할 수 있어요.",
+    );
+  if (spentOf(db, user.id) + cost > caps.user)
+    fail(
+      429,
+      "AI_USER_LIMIT",
+      "AI 사용 한도를 모두 사용했어요. 직접 작성은 계속할 수 있어요.",
+    );
+}
+export function aiRoom(store, user, cost = LETTER_COST) {
+  try {
+    assertAiRoom(store, user, cost);
+    return true;
+  } catch {
+    return false;
+  }
+}
 // scope/limit: separate daily counter (e.g. DM chat) so it does not eat letter/reflection quota
 export async function withAiBudget(
   store,
   user,
   run,
-  { scope = "", limit = 5 } = {},
+  { scope = "", limit = 5, cost = LETTER_COST } = {},
 ) {
   requireAiConsent(store, user);
   const { db } = store;
@@ -41,9 +73,14 @@ export async function withAiBudget(
         "AI_DAILY_LIMIT",
         "오늘의 AI 요청 한도를 모두 사용했어요. 직접 작성은 계속할 수 있어요.",
       );
+    assertAiRoom(store, user, cost);
     db.prepare(
       "INSERT INTO ai_usage(userId,day,attempts) VALUES(?,?,1) ON CONFLICT(userId,day) DO UPDATE SET attempts=attempts+1",
     ).run(user.id, day);
+    for (const key of [user.id, ALL])
+      db.prepare(
+        "INSERT INTO ai_spend(userId,micro) VALUES(?,?) ON CONFLICT(userId) DO UPDATE SET micro=micro+excluded.micro",
+      ).run(key, cost);
     db.prepare(
       "INSERT INTO ai_reservations VALUES(?,?,?) ON CONFLICT(userId) DO UPDATE SET token=excluded.token,expiresAt=excluded.expiresAt",
     ).run(user.id, token, Date.now() + 60000);

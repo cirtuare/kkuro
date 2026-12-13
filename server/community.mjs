@@ -174,6 +174,7 @@ export function community(store, d, ai) {
         text = await withAiBudget(store, user, () => ai.chat(history), {
           scope: "chat:",
           limit: 30,
+          cost: 1500,
         });
       } catch {
         // ponytail: any AI failure (budget, timeout, bad output) falls back to the fixed reply

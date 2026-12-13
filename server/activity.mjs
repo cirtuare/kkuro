@@ -9,7 +9,12 @@ import {
   uuid,
   page,
 } from "./validation.mjs";
-import { withAiBudget, requireAiConsent } from "./ai-budget.mjs";
+import {
+  withAiBudget,
+  requireAiConsent,
+  assertAiRoom,
+  aiRoom,
+} from "./ai-budget.mjs";
 
 const defaults = {
   weeklyEnabled: false,
@@ -391,6 +396,7 @@ export function activity({
         "AI_NOT_CONFIGURED",
         "AI 연결을 준비하고 있어요. 기록 모아보기로 만들 수 있어요.",
       );
+    if (mode === "ai") assertAiRoom(store, user);
     const l = old
       ? store.save(
           old,
@@ -446,7 +452,8 @@ export function activity({
       {
         from,
         to: due,
-        mode: p.aiConsent && ai.enabled ? "ai" : "summary",
+        mode:
+          p.aiConsent && ai.enabled && aiRoom(store, user) ? "ai" : "summary",
       },
       true,
     );
@@ -470,7 +477,7 @@ export function activity({
       from: dates[0],
       to: dates.at(-1),
       tagId: tag.id,
-      mode: p.aiConsent && ai.enabled ? "ai" : "summary",
+      mode: p.aiConsent && ai.enabled && aiRoom(store, user) ? "ai" : "summary",
     });
     return store.save(
       l,
@@ -510,16 +517,27 @@ export function activity({
     if (job.task === "letter") {
       const l = d.own(job.letterId, user, "letter");
       const sources = sourcePayload(l.evidenceIds, user);
-      const blocks =
-        l.mode === "ai"
-          ? await withAiBudget(store, user, () =>
-              ai.letter({ from: l.from, to: l.to, sources }),
-            )
-          : sources.slice(0, 6).map((s) => ({
-              text: `“${s.text || s.title || "사진으로 남긴 순간"}”\n이 순간에서 네가 선택한 일은 무엇이었는지 다시 읽어봐.`,
-              evidenceIds: [s.evidenceId],
-              layout: "stack",
-            }));
+      const summary = () =>
+        sources.slice(0, 6).map((s) => ({
+          text: `“${s.text || s.title || "사진으로 남긴 순간"}”\n이 순간에서 네가 선택한 일은 무엇이었는지 다시 읽어봐.`,
+          evidenceIds: [s.evidenceId],
+          layout: "stack",
+        }));
+      let blocks,
+        generation = l.mode;
+      if (l.mode === "ai") {
+        try {
+          blocks = await withAiBudget(store, user, () =>
+            ai.letter({ from: l.from, to: l.to, sources }),
+          );
+        } catch (e) {
+          // 예산을 다 쓴 뒤에도 편지는 받을 수 있게 기록 모아보기로 만든다
+          if (!["AI_USER_LIMIT", "AI_BUDGET_EXHAUSTED"].includes(e.code))
+            throw e;
+          blocks = summary();
+          generation = "summary";
+        }
+      } else blocks = summary();
       store.transaction(() => {
         validateFresh(sources, user);
         const current = d.own(l.id, user, "letter");
@@ -528,7 +546,7 @@ export function activity({
           store.save(current, {
             blocks: savedBlocks,
             status: "ready",
-            generation: l.mode,
+            generation,
             errorCode: null,
           }),
           user,
@@ -541,7 +559,7 @@ export function activity({
               kindOfMessage: "letter",
               letterId: l.id,
               text:
-                l.mode === "ai"
+                generation === "ai"
                   ? "네 기록을 읽고 편지를 썼어. 어떤 경험에서 나온 이야기인지 함께 확인해봐."
                   : "네가 남긴 말을 한곳에 모아봤어. 천천히 다시 읽어볼래?",
             });

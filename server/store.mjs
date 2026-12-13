@@ -15,6 +15,7 @@ export function initializeSchema(db) {
     CREATE TABLE IF NOT EXISTS tags(id TEXT PRIMARY KEY,ownerId TEXT NOT NULL REFERENCES users(id),name TEXT NOT NULL,normalizedName TEXT NOT NULL,endedAt TEXT,UNIQUE(ownerId,normalizedName));
     CREATE TABLE IF NOT EXISTS message_keys(scope TEXT NOT NULL,key TEXT NOT NULL,payload TEXT NOT NULL,response TEXT NOT NULL,PRIMARY KEY(scope,key));
     CREATE TABLE IF NOT EXISTS ai_usage(userId TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,day TEXT NOT NULL,attempts INTEGER NOT NULL,PRIMARY KEY(userId,day));
+    CREATE TABLE IF NOT EXISTS ai_spend(userId TEXT PRIMARY KEY,micro INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS ai_reservations(userId TEXT PRIMARY KEY REFERENCES users(id),token TEXT NOT NULL,expiresAt INTEGER NOT NULL);
   `);
   // 이미 만든 DB에는 프로젝트 종료 시각 열이 없다

@@ -7,7 +7,7 @@ import { accountSubject } from "./auth.mjs";
 import { community } from "./community.mjs";
 import { activity } from "./activity.mjs";
 import { onboarding as createOnboarding } from "./onboarding.mjs";
-import { withAiBudget } from "./ai-budget.mjs";
+import { withAiBudget, AI_CAPS } from "./ai-budget.mjs";
 import { linkPreview } from "./link-preview.mjs";
 import {
   fail,
@@ -56,6 +56,7 @@ export async function createApp(options = {}) {
   const { store, files } = options.store ? options : options.localStorage();
   const d = domain(store);
   const { db } = store;
+  store.aiCaps = { ...AI_CAPS, ...options.aiCaps };
   const ai = options.ai ?? createOpenRouter();
   const app = options.app;
   const pending = new Set();
@@ -381,6 +382,7 @@ export async function createApp(options = {}) {
       db.prepare("DELETE FROM sessions WHERE userId=?").run(req.user.id);
       db.prepare("DELETE FROM tags WHERE ownerId=?").run(req.user.id);
       db.prepare("DELETE FROM ai_usage WHERE userId=?").run(req.user.id);
+      db.prepare("DELETE FROM ai_spend WHERE userId=?").run(req.user.id);
       db.prepare("DELETE FROM ai_reservations WHERE userId=?").run(req.user.id);
       for (const m of store
         .list("message")
@@ -857,17 +859,22 @@ export async function createApp(options = {}) {
       "record",
     );
     string(record.caption, "기록의 글", 5000, 1);
-    return withAiBudget(store, req.user, async () => {
-      const questions = await ai.questions(record);
-      const result = d.startReflection(req.user, body, {
-        questions,
-        model: ai.model,
-        sourceVersion: record.version,
-      });
-      onboarding.reflectionStarted(req.user, result.session);
-      reply.code(201);
-      return result;
-    });
+    return withAiBudget(
+      store,
+      req.user,
+      async () => {
+        const questions = await ai.questions(record);
+        const result = d.startReflection(req.user, body, {
+          questions,
+          model: ai.model,
+          sourceVersion: record.version,
+        });
+        onboarding.reflectionStarted(req.user, result.session);
+        reply.code(201);
+        return result;
+      },
+      { cost: 1000 },
+    );
   });
   api("GET", "/me/reflections", (req) => ({
     aiAvailable: ai.enabled,
@@ -914,7 +921,7 @@ export async function createApp(options = {}) {
             skills: record.skills ?? [],
             qa,
           }),
-        { scope: "closing:", limit: 30 },
+        { scope: "closing:", limit: 30, cost: 1000 },
       );
       store.save(store.get(comment.id), { text }, { bump: false });
     } catch {
@@ -955,7 +962,7 @@ export async function createApp(options = {}) {
             qa,
             index,
           }),
-        { scope: "question:", limit: 60 },
+        { scope: "question:", limit: 60, cost: 800 },
       );
       // 기다리는 사이 사용자가 이 질문을 넘겼거나 답했으면 바꾸지 않는다
       const now = store.get(sessionId);
@@ -990,7 +997,7 @@ export async function createApp(options = {}) {
         store,
         req.user,
         async () => other(await ai.questions(record)),
-        { scope: "reroll", limit: 100 },
+        { scope: "reroll", limit: 100, cost: 1000 },
       );
     } else text = other(d.altQuestionTexts);
     if (!text) fail(409, "NO_OTHER_QUESTION", "다른 질문을 찾지 못했어요.");
