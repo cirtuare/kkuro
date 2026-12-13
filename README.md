@@ -32,12 +32,12 @@
 | **활동 기록** | 사진·결과물 등록, 기분(감정 칩), 프로젝트 태그, 활동일과 나의 역할 정리 |
 | **함께 남기는 기록** | 참여 요청·수락, 공동 기록, 댓글·이모지 반응, 기록에서 이어지는 DM |
 | **꾸로와 회고** | 기본·AI 질문, 답변 수정과 이어 쓰기, 주간 질문, 성장 편지 |
-| **프로젝트** | 내 기록 탭의 첫 화면. 표지 카드 → 프로젝트 페이지(사진 그리드·바로 추가·주별 기록 막대·감정 도넛), 링크로 공개 |
+| **프로젝트** | 내 기록 탭의 첫 화면. 표지 카드 → 프로젝트 페이지(사진 그리드·바로 추가·주별 기록 막대·감정 도넛), 종료하면 프로젝트 성장 편지 |
 | **내 기록 관리** | 통합 검색·필터, 프로필, 질문·앱 알림 설정, 차단·신고, 계정 탈퇴 |
 
 기능별 검증 범위와 운영 한계는 [구현 현황](docs/implementation.md)에 기록합니다. (웹사이트 작성·공유 기능은 제거했습니다.)
 
-[모바일 피드](design/screenshots/feed-mobile.png) · [모바일 프로젝트](design/screenshots/projects-mobile.png) · [공개 프로젝트](design/screenshots/project-public-mobile.png) · [모바일 공동 기록](design/screenshots/shared-record-mobile.png)
+[모바일 피드](design/screenshots/feed-mobile.png) · [모바일 프로젝트](design/screenshots/projects-mobile.png) · [모바일 공동 기록](design/screenshots/shared-record-mobile.png)
 
 ## 기술 구성
 
@@ -85,7 +85,7 @@ npx playwright install chromium
 npm run test:e2e       # 두 사용자 흐름 + 데스크톱·모바일 UI
 ```
 
-브라우저 테스트는 **4173 포트의 전용 서버와 임시 데이터**를 사용합니다. 사진 → 회고 → 사이트 작성 → 공유·회수뿐 아니라 공동 기록·DM·AI 편집·설정도 검증합니다. 실행 결과는 [GitHub Actions](https://github.com/cirtuare/kkuro/actions/workflows/check.yml)에서 확인할 수 있습니다.
+브라우저 테스트는 **4173 포트의 전용 서버와 임시 데이터**를 사용합니다. 사진 → 회고 → 프로젝트 종료 편지뿐 아니라 공동 기록·DM·설정도 검증합니다. 실행 결과는 [GitHub Actions](https://github.com/cirtuare/kkuro/actions/workflows/check.yml)에서 확인할 수 있습니다.
 
 ## 프로젝트 둘러보기
 

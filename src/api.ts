@@ -80,7 +80,7 @@ export type User = {
   profileImageUrl?: string | null;
   profileUploadId?: string | null;
 };
-export type OnboardingStep =
+type OnboardingStep =
   | "project"
   | "start"
   | "photo"

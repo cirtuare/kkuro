@@ -15,7 +15,7 @@ export function requireAiConsent(store, user) {
 // 진짜 하드 스톱은 OpenRouter 키의 크레딧 한도이고, 이 값은 한 사람이 전체를 소진하지 못하게 하는 앱 쪽 선이다.
 // ponytail: 실제 토큰 사용량 대신 추정치(편지 > 대화 > 질문 순). 실측이 필요해지면 응답의 usage 를 합산한다.
 export const AI_CAPS = { user: 150_000, total: 3_000_000 };
-export const LETTER_COST = 15_000;
+const LETTER_COST = 15_000;
 const ALL = "*";
 const spentOf = (db, key) =>
   db.prepare("SELECT micro FROM ai_spend WHERE userId=?").get(key)?.micro ?? 0;

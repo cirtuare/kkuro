@@ -317,7 +317,7 @@ export function MoodPicker({
   );
 }
 // 역량 칩 ("무엇을 배운 것 같아?"): 선택 사항, 최대 5개
-export const SKILLS = [
+const SKILLS = [
   "문제 해결 능력",
   "협업 능력",
   "의사소통 능력",

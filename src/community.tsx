@@ -176,13 +176,7 @@ function UserResults({
     </div>
   );
 }
-export function ReportForm({
-  type,
-  targetId,
-}: {
-  type: string;
-  targetId: string;
-}) {
+function ReportForm({ type, targetId }: { type: string; targetId: string }) {
   const [open, setOpen] = useState(false),
     [reason, setReason] = useState(""),
     [error, setError] = useState(""),

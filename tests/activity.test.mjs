@@ -253,7 +253,7 @@ test("growth letters save one DM card and mask lost evidence", async (t) => {
     await call(
       "POST",
       "/letters",
-      { from: "2026-11-01", to: "2026-11-30", mode: "summary" },
+      { from: "2026-11-01", to: today(), mode: "summary" },
       bob.cookie,
     ),
     202,
@@ -428,6 +428,8 @@ test("removing a source deletes unused files but preserves files attached to ano
   );
 });
 
+// 답변에는 활동일이 없어 만든 날(오늘)이 기준이므로 기간 끝은 항상 오늘로 둔다 (고정 날짜는 달이 바뀌면 깨진다)
+const today = () => new Date().toISOString().slice(0, 10);
 test("letter blocks and evidence carry the question an answer responded to, and drop it when the answer is gone", async (t) => {
   const { app, call, user, record } = await setup(t);
   const alice = await user("alice"),
@@ -465,7 +467,7 @@ test("letter blocks and evidence carry the question an answer responded to, and 
     await call(
       "POST",
       "/letters",
-      { from: "2026-11-01", to: "2026-11-30", mode: "summary" },
+      { from: "2026-11-01", to: today(), mode: "summary" },
       alice.cookie,
     ),
     202,

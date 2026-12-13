@@ -11,7 +11,7 @@
 3. Supabase Site URL(`https://kkuro.cirtuare.workers.dev`)과 운영/로컬 `/auth/callback` 리디렉션은 등록했습니다. 설정은 `supabase/config.toml`에 기록했습니다. 학교 도메인·인증 메일·SMTP 설정은 필요하지 않습니다.
 4. 현 Node 서버를 실행할 경우 `APP_ORIGIN=https://서비스주소`, `ALLOW_DEV_AUTH=false`, `NODE_ENV=production`, `HOST=0.0.0.0`을 설정하고 `npm run build && npm start` 또는 Dockerfile로 실행합니다. `data/` 영구 볼륨과 정기 백업이 필요합니다.
 
-**Cloudflare Free + Supabase Free** 계정에 배포했습니다. 화면·API·영구 SQLite DB·비공개 파일 저장소가 연결되어 있습니다. 카카오 제공 업체와 OpenRouter를 연결했고, 실제 AI 질문·편지·사이트 구성 응답을 확인했습니다. 로컬의 체험 계정과 자료는 운영에 복사하지 않았습니다.
+**Cloudflare Free + Supabase Free** 계정에 배포했습니다. 화면·API·영구 SQLite DB·비공개 파일 저장소가 연결되어 있습니다. 카카오 제공 업체와 OpenRouter를 연결했고, 실제 AI 질문·편지 응답을 확인했습니다. 로컬의 체험 계정과 자료는 운영에 복사하지 않았습니다.
 
 Wrangler 로그인 후 `npm run deploy`로 재배포합니다. 최초 서버 키 등록은 `npx wrangler secret put SUPABASE_STORAGE_KEY`로 입력합니다. `OPENROUTER_API_KEY`와 내부 작업용 `INTERNAL_JOB_TOKEN`도 같은 방식으로 Secret으로 등록하며, `SUPABASE_ANON_KEY`는 공개용 키만 사용합니다. 비밀값을 `.env`, `.dev.vars`에 보관할 경우 모두 Git에서 제외됩니다. 로컬 Worker 검증은 `npm run test:worker`로 실행합니다.
 
@@ -25,9 +25,9 @@ Wrangler 로그인 후 `npm run deploy`로 재배포합니다. 최초 서버 키
 
 `.env`에 `OPENROUTER_API_KEY`를 설정하면 기록별 회고 화면에 **AI 질문으로 돌아보기**가 나타납니다. 키가 없으면 기존 기본 질문을 사용합니다. 모델은 `OPENROUTER_MODEL`로 지정하며 초기값은 `google/gemini-3.1-flash-lite`입니다. 구조화 JSON 출력과 요청의 개인정보 처리 조건을 지원하는 제공 업체가 있어야 합니다.
 
-- 질문은 선택한 기록의 글·활동일을, 편지는 선택 기간의 자료를, 사이트 도우미는 초안에 선택한 자료와 요청을 서버에서 전송합니다. 사진·이메일·프로필은 첨부하지 않습니다. 글 자체에 개인정보가 있으면 함께 전송될 수 있습니다.
+- 질문은 선택한 기록의 글·활동일을, 편지는 선택 기간의 자료를 서버에서 전송합니다. 사진·이메일·프로필은 첨부하지 않습니다. 글 자체에 개인정보가 있으면 함께 전송될 수 있습니다.
 - 한 번 호출해서 질문 3개를 저장합니다. 답변·새로고침 때 추가 호출하지 않으며, 학생 답변에 따라 다음 질문을 다시 생성하는 방식은 아직 아닙니다.
-- 사용자당 UTC 날짜 기준 하루 5회 시도, 질문 출력 최대 800토큰·편지/사이트 최대 2,500토큰, 30초 제한입니다. 실패·시간 초과도 과금되었을 수 있어 시도 횟수에서 차감합니다. 자동 재시도와 제공 업체 fallback은 사용하지 않습니다.
+- 사용자당 UTC 날짜 기준 하루 한도는 종류별입니다(편지 5회·질문 60회·마무리 댓글 30회·대화 30회·질문 다시 받기 100회). 편지 출력은 최대 2,500토큰, 네트워크는 30초 제한입니다. 실패·시간 초과도 과금되었을 수 있어 시도 횟수에서 차감합니다. 자동 재시도와 제공 업체 fallback은 사용하지 않습니다.
 - 앱 쪽 AI 사용 예산은 영구 누적입니다. 전체 $3, 사람당 $0.15(`server/ai-budget.mjs`의 `AI_CAPS`). 호출 비용은 실측이 아니라 종류별 추정치(회고 질문·마무리 약 $0.001, 대화 약 $0.0015, 편지 약 $0.015)로 미리 차감합니다. 넘으면 그 사람(또는 전체)의 AI만 막히고 직접 작성은 계속되며, 편지는 기록 모아보기로 만들어집니다. 하드 스톱은 OpenRouter 키 자체의 크레딧 한도입니다.
 - OpenRouter에서 **꾸로 전용 일반 API 키**를 만들고 신용 한도(예: 전체 $5)를 설정합니다. 자동 충전은 초기에는 끕니다. 앱의 횟수 제한은 전체 달러 지출 상한을 대신하지 않습니다. 이 계정 설정은 아직 적용하지 않았습니다.
 - 요청에는 `data_collection: deny`, `zdr: true`를 지정합니다. 계정 Privacy에서도 **ZDR only**를 선택해 Safety Retention 경로를 제외하고, Input/Output Logging과 입력·출력 활용은 끕니다. 법적 보존 예외까지 없다는 의미는 아닙니다.
