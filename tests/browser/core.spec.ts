@@ -2,6 +2,8 @@ import { test, expect } from "@playwright/test";
 import path from "node:path";
 
 async function dismissGuides(page: import("@playwright/test").Page) {
+  // 첫 방문 안내는 화면이 그려진 직후 한 틱 뒤에 뜬다. 바로 확인하면 놓치고, 곧이어 누른 버튼이 안내 오버레이에 먹힌다
+  await page.waitForTimeout(400);
   for (let i = 0; i < 20; i++) {
     const close = page.getByRole("button", { name: "안내 닫기" });
     if (await close.count()) {
