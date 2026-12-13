@@ -3,6 +3,11 @@
   <h1>꾸로 · KKURO</h1>
   <p><strong>우리의 순간, 나의 이야기.</strong></p>
   <p>사진과 기분으로 남긴 활동을 꾸로와 함께 돌아보고,<br />프로젝트별 성장 편지로 모아 주는 성장 기록 서비스입니다.</p>
+  <p>
+    26-2 창의연구실습<br />
+    서울대학교 정보문화학 로꾸거 팀 × 거꾸로캠퍼스<br />
+    카카오 임팩트재단 테크포임팩트 캠퍼스 (Tech for Impact Campus)
+  </p>
   <p><a href="https://kkuro.cirtuare.workers.dev"><strong>꾸로 시작하기 ↗</strong></a></p>
 </div>
 
@@ -19,15 +24,16 @@
 - **성장 편지**: 쌓인 기록을 매월, 그리고 프로젝트를 마칠 때 한 통의 편지로 모아 줍니다.
 - **함께**: 친구를 태그해 같은 기록을 나누고 댓글과 반응을 남길 수 있습니다.
 
-## 프로젝트 정보
-
-- 26-2 창의연구실습
-- 서울대학교 정보문화학 로꾸거 팀 × 거꾸로캠퍼스
-- 카카오 임팩트재단 테크포임팩트 캠퍼스 (Tech for Impact Campus)
-
 ## 기술 스택
 
-React · TypeScript · Vite / Cloudflare Workers · Durable Object(SQLite) / Supabase(카카오 로그인·파일 저장) / OpenRouter(AI)
+| 영역 | 구성 |
+| --- | --- |
+| 화면 | React · TypeScript · Vite |
+| 서버·배포 | Cloudflare Workers |
+| 데이터 | Durable Object(SQLite) |
+| 인증·파일 | Supabase Auth · 카카오 로그인 · Supabase Storage |
+| AI | OpenRouter |
+| 검증 | Node.js Test Runner · Playwright · GitHub Actions |
 
 ## 실행하기
 
