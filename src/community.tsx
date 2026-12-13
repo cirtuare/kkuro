@@ -388,9 +388,7 @@ function Comments({ source, user }: { source: Source; user: User }) {
           <article key={c.id} className="comment">
             <Face
               nickname={nick}
-              src={
-                kkuro ? "/design/kkuro-pose-a.svg" : c.author?.profileImageUrl
-              }
+              src={kkuro ? "/design/kkuro-3d.webp" : c.author?.profileImageUrl}
             />
             <div className="comment-main">
               <p>
@@ -664,7 +662,7 @@ export function Inbox() {
                 }
               >
                 {item.conversation.kind === "kkuro" ? (
-                  <img className="avatar" src="/kkuro.svg" alt="" />
+                  <img className="avatar" src="/design/kkuro-3d.webp" alt="" />
                 ) : (
                   <span className="avatar">
                     {item.conversation.title.slice(0, 1)}

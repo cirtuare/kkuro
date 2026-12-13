@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="public/kkuro.svg" alt="꾸로 캐릭터" width="88" height="88" />
+  <img src="public/design/kkuro-3d.webp" alt="꾸로 캐릭터" width="132" />
   <h1>꾸로 · KKURO</h1>
   <p><strong>우리의 순간, 나의 이야기.</strong></p>
   <p>사진과 기분으로 남긴 활동을 회고하고,<br />프로젝트별로 돌아보는 개인 성장 기록 서비스입니다.</p>

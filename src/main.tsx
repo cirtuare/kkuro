@@ -181,8 +181,8 @@ function Login({ onLogin }: { onLogin: (u: User | null) => void }) {
   return (
     <main className="login">
       <section className="login-story">
-        <a className="wordmark" href="/">
-          꾸로<span>KKURO</span>
+        <a className="wordmark" href="/" aria-label="꾸로">
+          <img src="/design/kkuro-logo.svg" alt="" />
         </a>
         <div>
           <h1>
@@ -195,13 +195,13 @@ function Login({ onLogin }: { onLogin: (u: User | null) => void }) {
           <p>꾸로와 함께 나의 성장 기록을 작성하자.</p>
         </div>
         <img
-          src="/design/kkuro-pose-a.svg"
+          src="/design/kkuro-3d.webp"
           className="login-mascot"
           alt="기록을 함께 돌아보는 친구 꾸로"
         />
       </section>
       <section className="login-form">
-        <img src="/design/kkuro-pose-a.svg" className="small-mascot" alt="" />
+        <img src="/design/kkuro-3d.webp" className="small-mascot" alt="" />
         <p>카카오 계정으로 나의 기록을 시작해요.</p>
         <ErrorBox message={error || configError} />
         <Button
@@ -1433,7 +1433,7 @@ function KkuroChat({
                 : undefined
           }
         >
-          <img src="/design/kkuro-pose-a.svg" alt="" />
+          <img src="/design/kkuro-3d.webp" alt="" />
           <span>
             <strong>나의 기록 친구 꾸로</strong>
             <small>AI와 나누는 개인 대화</small>
@@ -1441,7 +1441,7 @@ function KkuroChat({
         </div>
         {messages && !messages.items.length && (
           <div className="chat-intro">
-            <img src="/design/kkuro-pose-a.svg" alt="" />
+            <img src="/design/kkuro-3d.webp" alt="" />
             <h2>네가 지나온 순간이 궁금해.</h2>
             <p>정답은 없어. 떠오르는 이야기부터 시작하자.</p>
           </div>
@@ -2174,10 +2174,10 @@ function App() {
       className={`app-shell ${/^\/(messages|conversations\/)/.test(pathname) ? "chat" : ""}`}
     >
       <aside className="desktop-brand">
-        <button className="wordmark" onClick={() => go("/")}>
-          꾸로<span>KKURO</span>
+        <button className="wordmark" aria-label="꾸로" onClick={() => go("/")}>
+          <img src="/design/kkuro-logo.svg" alt="" />
         </button>
-        <img src="/design/kkuro-pose-a.svg" alt="" />
+        <img src="/design/kkuro-3d.webp" alt="" />
       </aside>
       <div
         className="screen"

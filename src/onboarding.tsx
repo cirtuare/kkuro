@@ -23,7 +23,7 @@ export function OnboardingFarewell({
       }}
     >
       <section className="kkuro-guide farewell-guide" role="status">
-        <img src="/design/kkuro-pose-a.svg" alt="" />
+        <img src="/design/kkuro-3d.webp" alt="" />
         <p>{message}</p>
       </section>
     </div>
@@ -436,7 +436,7 @@ export function GuidedSpotlight({
             : undefined
         }
       >
-        <img src="/design/kkuro-pose-a.svg" alt="" />
+        <img src="/design/kkuro-3d.webp" alt="" />
         <p>{message}</p>
         {(advanceOnClick || dismissOnGuideClick) && (
           <small className="guide-click-hint">클릭해서 넘어가기 &gt;&gt;</small>

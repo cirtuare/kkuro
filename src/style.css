@@ -290,21 +290,13 @@ form {
   align-self: start;
 }
 .wordmark {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  color: var(--primary);
-  font-family: Jua, Pretendard, sans-serif;
-  font-size: 36px;
-  font-weight: 400;
-  letter-spacing: 0;
+  display: block;
   padding: 0;
 }
-.wordmark span {
-  font-family: "Instrument Serif", serif;
-  font-size: 18px;
-  letter-spacing: 1px;
-  font-weight: 400;
+.wordmark img {
+  display: block;
+  height: 52px;
+  width: auto;
 }
 .desktop-brand > p {
   margin-top: 24px;
@@ -313,11 +305,9 @@ form {
   font-weight: 500;
 }
 .desktop-brand > img {
-  margin-top: 36px;
-  width: 92px;
-  background: var(--secondary);
-  border-radius: 36px;
-  padding: 16px;
+  margin-top: 28px;
+  width: 150px;
+  filter: drop-shadow(0 14px 16px rgba(33, 71, 151, 0.22));
 }
 .main-nav {
   position: fixed;
@@ -660,10 +650,10 @@ form {
 }
 .login-story .login-mascot {
   position: absolute;
-  width: 130px;
+  width: 280px;
   right: 40px;
-  bottom: 60px;
-  transform: rotate(-9deg);
+  bottom: 40px;
+  filter: drop-shadow(0 18px 22px rgba(33, 71, 151, 0.25));
 }
 .login-form {
   width: min(420px, 100%);
@@ -828,8 +818,8 @@ form {
     gap: 24px;
     min-height: 320px;
   }
-  .login-story .wordmark {
-    font-size: 28px;
+  .login-story .wordmark img {
+    height: 40px;
   }
   .login-story h1 {
     font-size: 32px;
@@ -840,9 +830,9 @@ form {
     font-size: 14px;
   }
   .login-story .login-mascot {
-    width: 76px;
-    right: 28px;
-    bottom: 32px;
+    width: 120px;
+    right: 24px;
+    bottom: 24px;
   }
   .login-form {
     padding: 32px 24px 48px;
@@ -2684,23 +2674,11 @@ button.story-reply {
   padding: 4px 16px 0;
 }
 /* 꾸로 캐릭터 아바타(Inbox): 원 안에 여백을 두고 비율 유지 */
-img.avatar[src$="/kkuro.svg"] {
+img.avatar[src$="/kkuro-3d.webp"] {
   object-fit: contain;
   padding: 6px;
   background: var(--secondary);
   box-sizing: border-box;
-}
-/* 로그인 히어로: 캐릭터 본체색이 배경(--secondary)과 같아 묻히므로 흰 원 배경을 깐다 */
-.login-story .login-mascot {
-  box-sizing: border-box;
-  padding: 12px; /* % 패딩은 부모 폭 기준이라 px로 */
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.78);
-}
-@media (max-width: 760px) {
-  .login-story .login-mascot {
-    padding: 8px;
-  }
 }
 /* 글자 입력 중에는 하단 탭 바를 숨긴다 (아이폰에서 키보드 위로 탭 바가 떠오르는 문제) */
 @media (max-width: 760px) {
