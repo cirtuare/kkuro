@@ -1772,6 +1772,11 @@ function wasAnswerGuideDismissed(key: string) {
     return false;
   }
 }
+const isTextField = (el: EventTarget | null) =>
+  el instanceof HTMLElement &&
+  el.matches(
+    "textarea, input:not([type=file], [type=radio], [type=checkbox], [type=button], [type=submit], [type=range])",
+  );
 function App() {
   const path = usePath();
   const [user, setUser] = useState<User | null>();
@@ -1817,11 +1822,7 @@ function App() {
   // 글자 입력 중(키보드가 올라온 동안)에는 html 에 kb-open 을 붙여 하단 탭 바를 숨긴다.
   // 아이폰은 키보드 위로 탭 바가 떠올라 화면 중간에 걸린다. 터치 기기에서는 입력칸을 키보드 위로 끌어올린다.
   useEffect(() => {
-    const isText = (el: EventTarget | null) =>
-      el instanceof HTMLElement &&
-      el.matches(
-        "textarea, input:not([type=file], [type=radio], [type=checkbox], [type=button], [type=submit], [type=range])",
-      );
+    const isText = isTextField;
     const root = document.documentElement;
     let timer = 0;
     const open = (e: FocusEvent) => {
@@ -1843,15 +1844,26 @@ function App() {
       window.clearTimeout(timer);
       timer = window.setTimeout(() => root.classList.remove("kb-open"), 300);
     };
+    // 포커스된 입력칸이 화면에서 사라지면 focusout 이 오지 않을 수 있어(사파리) 탭할 때도 확인한다
+    const settle = () => {
+      if (!isText(document.activeElement)) root.classList.remove("kb-open");
+    };
     document.addEventListener("focusin", open);
     document.addEventListener("focusout", close);
+    document.addEventListener("pointerdown", settle, true);
     return () => {
       window.clearTimeout(timer);
       document.removeEventListener("focusin", open);
       document.removeEventListener("focusout", close);
+      document.removeEventListener("pointerdown", settle, true);
       root.classList.remove("kb-open");
     };
   }, []);
+  // 화면이 바뀌어 포커스된 입력칸이 사라졌다면 탭 바를 되살린다
+  useEffect(() => {
+    if (!isTextField(document.activeElement))
+      document.documentElement.classList.remove("kb-open");
+  }, [path]);
   const acceptOnboarding = useCallback((state: OnboardingState) => {
     setOnboarding(state);
     setOnboardingError("");

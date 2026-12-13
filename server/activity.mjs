@@ -384,11 +384,13 @@ export function activity({
       if (automatic) return null;
       fail(422, "NO_EVIDENCE", "이 기간에 남긴 기록이나 회고가 필요해요.");
     }
-    const mode = choice(
+    let mode = choice(
       body.mode ?? (automatic ? "summary" : "ai"),
       ["ai", "summary"],
       "편지 방식",
     );
+    // 실패한 AI 편지를 다시 만들 때 예산이 없으면 기록 모아보기로 만든다(안 그러면 영영 다시 못 만든다)
+    if (mode === "ai" && old && !aiRoom(store, user)) mode = "summary";
     if (mode === "ai") requireAiConsent(store, user);
     if (mode === "ai" && !ai.enabled)
       fail(
@@ -532,7 +534,13 @@ export function activity({
           );
         } catch (e) {
           // 예산을 다 쓴 뒤에도 편지는 받을 수 있게 기록 모아보기로 만든다
-          if (!["AI_USER_LIMIT", "AI_BUDGET_EXHAUSTED"].includes(e.code))
+          if (
+            ![
+              "AI_USER_LIMIT",
+              "AI_BUDGET_EXHAUSTED",
+              "AI_DAILY_LIMIT",
+            ].includes(e.code)
+          )
             throw e;
           blocks = summary();
           generation = "summary";

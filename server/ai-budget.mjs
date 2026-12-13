@@ -19,7 +19,8 @@ const LETTER_COST = 15_000;
 const ALL = "*";
 const spentOf = (db, key) =>
   db.prepare("SELECT micro FROM ai_spend WHERE userId=?").get(key)?.micro ?? 0;
-export function assertAiRoom(store, user, cost = LETTER_COST) {
+// keep: 이 호출 뒤에도 사람당 한도에 남겨 둘 몫(편지 몫). 대화·질문이 편지 예산까지 쓰지 않게 한다
+export function assertAiRoom(store, user, cost = LETTER_COST, keep = 0) {
   const caps = store.aiCaps ?? AI_CAPS,
     { db } = store;
   if (spentOf(db, ALL) + cost > caps.total)
@@ -28,7 +29,7 @@ export function assertAiRoom(store, user, cost = LETTER_COST) {
       "AI_BUDGET_EXHAUSTED",
       "AI 사용 예산을 모두 사용했어요. 직접 작성은 계속할 수 있어요.",
     );
-  if (spentOf(db, user.id) + cost > caps.user)
+  if (spentOf(db, user.id) + cost + keep > caps.user)
     fail(
       429,
       "AI_USER_LIMIT",
@@ -73,7 +74,7 @@ export async function withAiBudget(
         "AI_DAILY_LIMIT",
         "오늘의 AI 요청 한도를 모두 사용했어요. 직접 작성은 계속할 수 있어요.",
       );
-    assertAiRoom(store, user, cost);
+    assertAiRoom(store, user, cost, cost === LETTER_COST ? 0 : LETTER_COST * 3);
     db.prepare(
       "INSERT INTO ai_usage(userId,day,attempts) VALUES(?,?,1) ON CONFLICT(userId,day) DO UPDATE SET attempts=attempts+1",
     ).run(user.id, day);
@@ -87,6 +88,15 @@ export async function withAiBudget(
   });
   try {
     return await run();
+  } catch (e) {
+    // 실패한 호출은 비용이 들지 않았으니 미리 잡은 몫을 돌려준다(하루 시도 횟수는 그대로 차감)
+    store.transaction(() => {
+      for (const key of [user.id, ALL])
+        db.prepare(
+          "UPDATE ai_spend SET micro=MAX(0,micro-?) WHERE userId=?",
+        ).run(cost, key);
+    });
+    throw e;
   } finally {
     db.prepare("DELETE FROM ai_reservations WHERE userId=? AND token=?").run(
       user.id,
