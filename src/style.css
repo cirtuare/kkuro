@@ -650,7 +650,7 @@ form {
 }
 .login-story .login-mascot {
   position: absolute;
-  width: 280px;
+  width: 190px;
   right: 40px;
   bottom: 40px;
   filter: drop-shadow(0 18px 22px rgba(33, 71, 151, 0.25));
@@ -830,7 +830,7 @@ form {
     font-size: 14px;
   }
   .login-story .login-mascot {
-    width: 120px;
+    width: 92px;
     right: 24px;
     bottom: 24px;
   }
@@ -2693,4 +2693,9 @@ img.avatar[src$="/kkuro-3d.webp"] {
   select {
     font-size: 16px !important;
   }
+}
+
+/* 입체 꾸로는 어떤 칸에 넣어도 늘이거나 자르지 않고 비율을 유지한다 */
+img[src$="/kkuro-3d.webp"] {
+  object-fit: contain;
 }
