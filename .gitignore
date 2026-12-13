@@ -14,4 +14,3 @@ supabase/.temp/
 supabase/.branches/
 
 # UT 계정 이메일/비밀번호 (로컬 전용, 커밋 금지)
-ut-accounts.local.json
